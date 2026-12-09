@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Warehouse",
+    "displayName": "WH_Healthcare_Analytics",
+    "description": ""
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915"
+  }
+}
