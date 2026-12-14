@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Lakehouse",
+    "displayName": "LH_Healthcare_Batch"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "68990d0d-c0b9-8f15-4f4d-c47f5e04eb1f"
+  }
+}
