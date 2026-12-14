@@ -1,0 +1,212 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "f6438915-8b7c-938a-4376-bf4e7ac03665",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "p_MetadataSheet": {
+              "value": {
+                "value": "@pipeline().parameters.p_MetadataSheet",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Load_Healthcare_Metadata",
+        "description": "Reads and validates the healthcare source metadata configuration workbook and prepares metadata records for loading into the Warehouse control tables.",
+        "dependsOn": [
+          {
+            "activity": "Log_Pipeline_Start",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "@activity('Load_Healthcare_Metadata').output.result.exitValue",
+                "type": "Expression"
+              },
+              "type": "NonQuery"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Sync_Healthcare_Warehouse_Metadata",
+        "description": "Executes metadata synchronization SQL to insert new and update existing healthcare source configuration records in the Warehouse control tables.",
+        "dependsOn": [
+          {
+            "activity": "Load_Healthcare_Metadata",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceObject,\n    Status,\n    StartTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Pipeline',\n    'pl_Healthcare_Metadata_Load',\n    'Started',\n    SYSUTCDATETIME()\n);",
+                "type": "Expression"
+              },
+              "type": "Query"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Log_Pipeline_Start",
+        "dependsOn": []
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().RunId}'\n    AND Stage = 'Pipeline'\n    AND SourceObject = 'pl_Healthcare_Metadata_Load'\n    AND Status = 'Started';",
+                "type": "Expression"
+              },
+              "type": "NonQuery"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Log_Pipeline_Success",
+        "dependsOn": [
+          {
+            "activity": "Sync_Healthcare_Warehouse_Metadata",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = '@{replace(if(equals(activity('Load_Healthcare_Metadata').status, 'Failed'), activity('Load_Healthcare_Metadata').error.message, activity('Sync_Healthcare_Warehouse_Metadata').error.message), '''', '''''')}'\nWHERE\n    PipelineRunId = '@{pipeline().RunId}'\n    AND Stage = 'Pipeline'\n    AND SourceObject = 'pl_Healthcare_Metadata_Load'\n    AND Status = 'Started';",
+                "type": "Expression"
+              },
+              "type": "NonQuery"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Log_Pipeline_Failure",
+        "dependsOn": [
+          {
+            "activity": "Sync_Healthcare_Warehouse_Metadata",
+            "dependencyConditions": [
+              "Failed",
+              "Skipped"
+            ]
+          }
+        ]
+      }
+    ],
+    "parameters": {
+      "p_MetadataSheet": {
+        "type": "string",
+        "defaultValue": "1"
+      }
+    }
+  }
+}

@@ -1,0 +1,530 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "type": "Lookup",
+        "typeProperties": {
+          "source": {
+            "type": "DataWarehouseSource",
+            "sqlReaderQuery": {
+              "value": "SELECT\n    SourceConfigId,\n    SourceSystemId,\n    SourceSchemaOrFolder,\n    SourceObjectName,\n    FileSheetOrDelimiter,\n    LoadType,\n    WatermarkColumn,\n    WatermarkType,\n    LastWatermarkValue,\n    TargetLakehouse,\n    TargetRawFolder,\n    TargetRawTableName,\n    BatchGroup\nFROM ctl.SourceConfig\nWHERE\n    SourceConfigId = '@{pipeline().parameters.SourceConfigId}'\n    AND SourceSystemId = '@{pipeline().parameters.SourceSystemId}'\n    AND IsActive = 1;",
+              "type": "Expression"
+            },
+            "partitionOption": "None",
+            "queryTimeout": "02:00:00"
+          },
+          "datasetSettings": {
+            "type": "DataWarehouseTable",
+            "schema": [],
+            "linkedService": {
+              "name": "WH_Healthcare_Analytics",
+              "properties": {
+                "type": "DataWarehouse",
+                "typeProperties": {
+                  "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                  "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                  "workspaceId": "00000000-0000-0000-0000-000000000000"
+                },
+                "annotations": []
+              }
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Lookup_SharePoint_File_Config",
+        "description": "Retrieve active SharePoint file configuration using SourceConfigId.",
+        "dependsOn": []
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceConfigId,\n    SourceObject,\n    TargetObject,\n    Status,\n    StartTime\n)\nVALUES\n(\n    '@{pipeline().parameters.PipelineRunId}',\n    'Raw',\n    @{pipeline().parameters.SourceConfigId},\n    '@{activity('Lookup_SharePoint_File_Config').output.firstRow.SourceObjectName}',\n    'LH_Healthcare_Batch.@{activity('Lookup_SharePoint_File_Config').output.firstRow.TargetRawTableName}',\n    'Started',\n    SYSUTCDATETIME()\n);",
+                "type": "Expression"
+              },
+              "type": "NonQuery"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Log_SharePoint_File_Start",
+        "description": "Record SharePoint file ingestion start in ExecutionLog.",
+        "dependsOn": [
+          {
+            "activity": "Lookup_SharePoint_File_Config",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Copy",
+        "typeProperties": {
+          "source": {
+            "type": "DelimitedTextSource",
+            "formatSettings": {
+              "type": "DelimitedTextReadSettings"
+            },
+            "storeSettings": {
+              "type": "SharePointOnlineFileReadSettings",
+              "recursive": false,
+              "enablePartitionDiscovery": false
+            },
+            "datasetSettings": {
+              "type": "DelimitedText",
+              "typeProperties": {
+                "location": {
+                  "type": "SharePointOnlineFileLocation",
+                  "folderPath": "Documents/Healthcare_POC_Sources",
+                  "fileName": {
+                    "value": "@activity('Lookup_SharePoint_File_Config').output.firstRow.SourceObjectName",
+                    "type": "Expression"
+                  }
+                },
+                "columnDelimiter": {
+                  "value": "@activity('Lookup_SharePoint_File_Config').output.firstRow.FileSheetOrDelimiter",
+                  "type": "Expression"
+                },
+                "quoteChar": "\"",
+                "escapeChar": "\\",
+                "firstRowAsHeader": true
+              },
+              "schema": [],
+              "externalReferences": {
+                "connection": "aa20ed6a-d297-4e9f-9a1b-73531bb5714a"
+              },
+              "annotations": []
+            }
+          },
+          "sink": {
+            "type": "LakehouseTableSink",
+            "tableActionOption": "Append",
+            "applyVOrder": false,
+            "enableTimestampNtz": false,
+            "partitionOption": "None",
+            "datasetSettings": {
+              "type": "LakehouseTable",
+              "typeProperties": {
+                "table": {
+                  "value": "@activity('Lookup_SharePoint_File_Config').output.firstRow.TargetRawTableName",
+                  "type": "Expression"
+                }
+              },
+              "schema": [],
+              "linkedService": {
+                "name": "LH_Healthcare_Batch",
+                "properties": {
+                  "type": "Lakehouse",
+                  "typeProperties": {
+                    "artifactId": "5e04eb1f-c47f-4f4d-8f15-c0b968990d0d",
+                    "workspaceId": "b1cfddcf-c5c9-4b5a-a13d-9407b3fc8cf7",
+                    "rootFolder": "Tables"
+                  },
+                  "annotations": []
+                }
+              },
+              "annotations": []
+            }
+          },
+          "translator": {
+            "type": "TabularTranslator",
+            "typeConversion": true,
+            "typeConversionSettings": {
+              "allowDataTruncation": true,
+              "treatBooleanAsNumber": false
+            }
+          },
+          "enableStaging": false
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Copy_SharePoint_Old_Deactivated",
+        "description": "Copy SharePoint CSV file into the Raw Lakehouse table.",
+        "state": "Inactive",
+        "onInactiveMarkAs": "Succeeded",
+        "dependsOn": [
+          {
+            "activity": "If_Load_Type",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
+                "type": "Expression"
+              },
+              "type": "NonQuery"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Log_SharePoint_File_Success",
+        "description": "Record successful SharePoint file ingestion in ExecutionLog.",
+        "dependsOn": [
+          {
+            "activity": "Copy_SharePoint_Old_Deactivated",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = 'SharePoint file ingestion failed. Check Copy_SharePoint_Full_To_Raw activity for details.'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
+                "type": "Expression"
+              },
+              "type": "NonQuery"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Log_SharePoint_File_Failure",
+        "description": "Record failed SharePoint file ingestion in ExecutionLog.",
+        "dependsOn": [
+          {
+            "activity": "Copy_SharePoint_Old_Deactivated",
+            "dependencyConditions": [
+              "Failed"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "IfCondition",
+        "typeProperties": {
+          "expression": {
+            "value": "@equals(activity('Lookup_SharePoint_File_Config').output.firstRow.LoadType, 'Full')",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [
+            {
+              "type": "Copy",
+              "typeProperties": {
+                "source": {
+                  "type": "DelimitedTextSource",
+                  "formatSettings": {
+                    "type": "DelimitedTextReadSettings"
+                  },
+                  "storeSettings": {
+                    "type": "SharePointOnlineFileReadSettings",
+                    "recursive": true,
+                    "enablePartitionDiscovery": false
+                  },
+                  "datasetSettings": {
+                    "type": "DelimitedText",
+                    "typeProperties": {
+                      "location": {
+                        "type": "SharePointOnlineFileLocation",
+                        "folderPath": "Documents/Healthcare_POC_Sources",
+                        "fileName": {
+                          "value": "@activity('Lookup_SharePoint_File_Config').output.firstRow.SourceObjectName",
+                          "type": "Expression"
+                        }
+                      },
+                      "columnDelimiter": {
+                        "value": "@if(equals(activity('Lookup_SharePoint_File_Config').output.firstRow.FileSheetOrDelimiter,'Comma'),',',activity('Lookup_SharePoint_File_Config').output.firstRow.FileSheetOrDelimiter)",
+                        "type": "Expression"
+                      },
+                      "quoteChar": "\"",
+                      "escapeChar": "\\",
+                      "firstRowAsHeader": true
+                    },
+                    "schema": [],
+                    "externalReferences": {
+                      "connection": "aa20ed6a-d297-4e9f-9a1b-73531bb5714a"
+                    },
+                    "annotations": []
+                  }
+                },
+                "sink": {
+                  "type": "LakehouseTableSink",
+                  "tableActionOption": "Append",
+                  "applyVOrder": false,
+                  "enableTimestampNtz": false,
+                  "datasetSettings": {
+                    "type": "LakehouseTable",
+                    "typeProperties": {
+                      "schema": "sharepoint",
+                      "table": {
+                        "value": "@activity('Lookup_SharePoint_File_Config').output.firstRow.TargetRawTableName",
+                        "type": "Expression"
+                      }
+                    },
+                    "schema": [],
+                    "linkedService": {
+                      "name": "LH_Healthcare_Batch",
+                      "properties": {
+                        "type": "Lakehouse",
+                        "typeProperties": {
+                          "artifactId": "68990d0d-c0b9-8f15-4f4d-c47f5e04eb1f",
+                          "workspaceId": "00000000-0000-0000-0000-000000000000",
+                          "rootFolder": "Tables"
+                        },
+                        "annotations": []
+                      }
+                    },
+                    "annotations": []
+                  }
+                },
+                "translator": {
+                  "type": "TabularTranslator",
+                  "typeConversion": true,
+                  "typeConversionSettings": {
+                    "allowDataTruncation": true,
+                    "treatBooleanAsNumber": false
+                  }
+                },
+                "enableStaging": false
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Copy_SharePoint_Full_To_Raw",
+              "description": "Copy SharePoint CSV file into the Raw Lakehouse table.",
+              "dependsOn": []
+            },
+            {
+              "type": "Script",
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "text": {
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
+                      "type": "Expression"
+                    },
+                    "type": "NonQuery"
+                  }
+                ],
+                "scriptBlockExecutionTimeout": "02:00:00"
+              },
+              "linkedService": {
+                "name": "WH_Healthcare_Analytics",
+                "properties": {
+                  "type": "DataWarehouse",
+                  "typeProperties": {
+                    "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                    "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                    "workspaceId": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Log_SharePoint_File_Success_New",
+              "description": "Record successful SharePoint file ingestion in ExecutionLog.",
+              "dependsOn": [
+                {
+                  "activity": "Copy_SharePoint_Full_To_Raw",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Script",
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "text": {
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = 'SharePoint file ingestion failed. Check Copy_SharePoint_Full_To_Raw activity for details.'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
+                      "type": "Expression"
+                    },
+                    "type": "NonQuery"
+                  }
+                ],
+                "scriptBlockExecutionTimeout": "02:00:00"
+              },
+              "linkedService": {
+                "name": "WH_Healthcare_Analytics",
+                "properties": {
+                  "type": "DataWarehouse",
+                  "typeProperties": {
+                    "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                    "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                    "workspaceId": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Log_SharePoint_File_Failure_New",
+              "description": "Record failed SharePoint file ingestion in ExecutionLog.",
+              "dependsOn": [
+                {
+                  "activity": "Copy_SharePoint_Full_To_Raw",
+                  "dependencyConditions": [
+                    "Failed"
+                  ]
+                }
+              ]
+            }
+          ],
+          "ifFalseActivities": [
+            {
+              "type": "Script",
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "text": {
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = 'Incremental SharePoint loading is not yet implemented.'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
+                      "type": "Expression"
+                    },
+                    "type": "NonQuery"
+                  }
+                ],
+                "scriptBlockExecutionTimeout": "02:00:00"
+              },
+              "linkedService": {
+                "name": "WH_Healthcare_Analytics",
+                "properties": {
+                  "type": "DataWarehouse",
+                  "typeProperties": {
+                    "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                    "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                    "workspaceId": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Log_SharePoint_Incremental_Not_Implemented",
+              "description": "Record that incremental SharePoint loading is not yet implemented.",
+              "dependsOn": []
+            }
+          ]
+        },
+        "name": "If_Load_Type",
+        "description": "Determine whether the SharePoint file requires a Full or Incremental load.",
+        "dependsOn": [
+          {
+            "activity": "Log_SharePoint_File_Start",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      }
+    ],
+    "parameters": {
+      "PipelineRunId": {
+        "type": "string"
+      },
+      "SourceSystemId": {
+        "type": "string"
+      },
+      "SourceConfigId": {
+        "type": "string"
+      },
+      "LoadType": {
+        "type": "string"
+      }
+    }
+  }
+}
