@@ -421,7 +421,7 @@
                 "scripts": [
                   {
                     "text": {
-                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = 'SharePoint file ingestion failed. Check Copy_SharePoint_Full_To_Raw activity for details.'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = '@{replace(activity('Copy_SharePoint_Full_To_Raw').error.message, '''', '''''')}'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND SourceConfigId = '@{pipeline().parameters.SourceConfigId}'\n    AND Stage = 'Raw'\n    AND Status = 'Started';",
                       "type": "Expression"
                     },
                     "type": "NonQuery"

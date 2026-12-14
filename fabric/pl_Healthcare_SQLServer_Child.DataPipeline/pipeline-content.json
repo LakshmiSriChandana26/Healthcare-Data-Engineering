@@ -6,7 +6,10 @@
         "typeProperties": {
           "source": {
             "type": "DataWarehouseSource",
-            "sqlReaderQuery": "SELECT\n    SourceConfigId,\n    SourceSystemId,\n    SourceSchemaOrFolder,\n    SourceObjectName,\n    FileSheetOrDelimiter,\n    LoadType,\n    WatermarkColumn,\n    WatermarkType,\n    LastWatermarkValue,\n    TargetLakehouse,\n    TargetRawFolder,\n    TargetRawTableName,\n    BatchGroup\nFROM ctl.SourceConfig\nWHERE\n    SourceConfigId = '@{pipeline().parameters.SourceConfigId}'\n    AND SourceSystemId = '@{pipeline().parameters.SourceSystemId}'\n    AND IsActive = 1;",
+            "sqlReaderQuery": {
+              "value": "SELECT\n    SourceConfigId,\n    SourceSystemId,\n    SourceSchemaOrFolder,\n    SourceObjectName,\n    FileSheetOrDelimiter,\n    LoadType,\n    WatermarkColumn,\n    WatermarkType,\n    LastWatermarkValue,\n    TargetLakehouse,\n    TargetRawFolder,\n    TargetRawTableName,\n    BatchGroup\nFROM ctl.SourceConfig\nWHERE\n    SourceConfigId = '@{pipeline().parameters.SourceConfigId}'\n    AND SourceSystemId = '@{pipeline().parameters.SourceSystemId}'\n    AND IsActive = 1;",
+              "type": "Expression"
+            },
             "partitionOption": "None",
             "queryTimeout": "02:00:00"
           },
@@ -88,7 +91,10 @@
         "typeProperties": {
           "source": {
             "type": "SqlServerSource",
-            "sqlReaderQuery": "SELECT *\nFROM [synthea].[@{activity('Lookup_Source_Config').output.firstRow.SourceObjectName}];",
+            "sqlReaderQuery": {
+              "value": "SELECT *\nFROM [synthea].[@{activity('Lookup_Source_Config').output.firstRow.SourceObjectName}];",
+              "type": "Expression"
+            },
             "partitionOption": "None",
             "queryTimeout": "02:00:00",
             "datasetSettings": {
@@ -577,7 +583,7 @@
           "scripts": [
             {
               "text": {
-                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = 'SQL Server table ingestion failed. Check Copy_SQLServer_To_Raw activity for details.'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
+                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage =  '@{replace(activity('Copy_SQLServer_Full_To_Raw').error.message, '''', '''''')}'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';\n\n\n",
                 "type": "Expression"
               },
               "type": "NonQuery"
@@ -628,7 +634,10 @@
               "typeProperties": {
                 "source": {
                   "type": "SqlServerSource",
-                  "sqlReaderQuery": "SELECT *\nFROM [synthea].[@{activity('Lookup_Source_Config').output.firstRow.SourceObjectName}];",
+                  "sqlReaderQuery": {
+                    "value": "SELECT *\nFROM [synthea].[@{activity('Lookup_Source_Config').output.firstRow.SourceObjectName}];",
+                    "type": "Expression"
+                  },
                   "partitionOption": "None",
                   "queryTimeout": "02:00:00",
                   "datasetSettings": {
@@ -694,6 +703,94 @@
               "name": "Copy_SQLServer_Full_To_Raw",
               "description": "Loads the complete SQL Server table into the Raw Lakehouse.",
               "dependsOn": []
+            },
+            {
+              "type": "Script",
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "text": {
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
+                      "type": "Expression"
+                    },
+                    "type": "NonQuery"
+                  }
+                ],
+                "scriptBlockExecutionTimeout": "02:00:00"
+              },
+              "linkedService": {
+                "name": "WH_Healthcare_Analytics",
+                "properties": {
+                  "type": "DataWarehouse",
+                  "typeProperties": {
+                    "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                    "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                    "workspaceId": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Log_SQLServer_Table_Success_New",
+              "description": "Logs successful SQL Server table ingestion.",
+              "dependsOn": [
+                {
+                  "activity": "Copy_SQLServer_Full_To_Raw",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Script",
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "text": {
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage =  '@{replace(activity('Copy_SQLServer_Full_To_Raw').error.message, '''', '''''')}'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';\n\n\n",
+                      "type": "Expression"
+                    },
+                    "type": "NonQuery"
+                  }
+                ],
+                "scriptBlockExecutionTimeout": "02:00:00"
+              },
+              "linkedService": {
+                "name": "WH_Healthcare_Analytics",
+                "properties": {
+                  "type": "DataWarehouse",
+                  "typeProperties": {
+                    "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                    "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                    "workspaceId": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Log_SQLServer_Table_Failure_New",
+              "description": "Logs errors when SQL Server table ingestion fails.",
+              "dependsOn": [
+                {
+                  "activity": "Copy_SQLServer_Full_To_Raw",
+                  "dependencyConditions": [
+                    "Failed"
+                  ]
+                }
+              ]
             }
           ],
           "ifFalseActivities": [
