@@ -2,35 +2,30 @@
   "properties": {
     "activities": [
       {
-        "type": "Lookup",
+        "type": "Script",
         "typeProperties": {
-          "source": {
-            "type": "DataWarehouseSource",
-            "sqlReaderQuery": {
-              "value": "SELECT\n    SC.SourceConfigId,\n    SC.SourceSystemId,\n    SSC.SourceSystemName,\n    SSC.SourceType,\n    SSC.ConnectionName,\n    SC.SourceSchemaOrFolder,\n    SC.SourceObjectName,\n    SC.FileSheetOrDelimiter,\n    SC.LoadType,\n    SC.WatermarkColumn,\n    SC.WatermarkType,\n    SC.LastWatermarkValue,\n    SC.TargetLakehouse,\n    SC.TargetRawFolder,\n    SC.TargetRawTableName,\n    SC.BatchGroup\nFROM ctl.SourceConfig SC\nINNER JOIN ctl.SourceSystemConfig SSC\n    ON SC.SourceSystemId = SSC.SourceSystemId\nWHERE\n    SC.IsActive = 1\n    AND (\n        UPPER('@{pipeline().parameters.SourceTypeFilter}') = 'ALL'\n        OR UPPER(SSC.SourceType) = UPPER('@{pipeline().parameters.SourceTypeFilter}')\n    )\n    AND (\n        UPPER('@{pipeline().parameters.SourceConfigIdFilter}') = 'ALL'\n        OR CAST(SC.SourceConfigId AS VARCHAR(30)) = '@{pipeline().parameters.SourceConfigIdFilter}'\n    )\n    AND (\n        UPPER('@{pipeline().parameters.LoadTypeFilter}') = 'ALL'\n        OR UPPER(SC.LoadType) = UPPER('@{pipeline().parameters.LoadTypeFilter}')\n    )\n    AND (\n        UPPER('@{pipeline().parameters.BatchGroupFilter}') = 'ALL'\n        OR UPPER(SC.BatchGroup) = UPPER('@{pipeline().parameters.BatchGroupFilter}'\n        )\n    );",
-              "type": "Expression"
-            },
-            "partitionOption": "None",
-            "queryTimeout": "02:00:00"
-          },
-          "datasetSettings": {
-            "type": "DataWarehouseTable",
-            "schema": [],
-            "linkedService": {
-              "name": "WH_Healthcare_Analytics",
-              "properties": {
-                "type": "DataWarehouse",
-                "typeProperties": {
-                  "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
-                  "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
-                  "workspaceId": "00000000-0000-0000-0000-000000000000"
-                },
-                "annotations": []
-              }
+          "scripts": [
+            {
+              "text": {
+                "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceObject,\n    TargetObject,\n    Status,\n    StartTime,\n    EndTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Pipeline',\n    'Master Pipeline',\n    'Healthcare Data Ingestion',\n    'Passed',\n    SYSUTCDATETIME(),\n    SYSUTCDATETIME()\n);",
+                "type": "Expression"
+              },
+              "type": "NonQuery"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
             },
             "annotations": []
-          },
-          "firstRowOnly": false
+          }
         },
         "policy": {
           "timeout": "0.12:00:00",
@@ -39,152 +34,215 @@
           "secureInput": false,
           "secureOutput": false
         },
-        "name": "Lookup_Active_Source_Config",
-        "description": "Retrieves active source configurations for Raw ingestion.",
-        "dependsOn": []
-      },
-      {
-        "type": "ForEach",
-        "typeProperties": {
-          "isSequential": true,
-          "items": {
-            "value": "@activity('Lookup_Active_Source_Config').output.value",
-            "type": "Expression"
-          },
-          "activities": [
-            {
-              "type": "Switch",
-              "typeProperties": {
-                "on": {
-                  "value": "@item().SourceType",
-                  "type": "Expression"
-                },
-                "cases": [
-                  {
-                    "value": "SQLServer",
-                    "activities": [
-                      {
-                        "type": "InvokePipeline",
-                        "typeProperties": {
-                          "parameters": {
-                            "PipelineRunId": {
-                              "value": "@pipeline().RunId",
-                              "type": "Expression"
-                            },
-                            "SourceSystemId": {
-                              "value": "@string(item().SourceSystemId)",
-                              "type": "Expression"
-                            },
-                            "SourceConfigId": {
-                              "value": "@string(item().SourceConfigId)",
-                              "type": "Expression"
-                            },
-                            "LoadType": {
-                              "value": "@item().LoadType",
-                              "type": "Expression"
-                            }
-                          },
-                          "waitOnCompletion": true,
-                          "workspaceId": "00000000-0000-0000-0000-000000000000",
-                          "pipelineId": "b7fb39cb-2a9c-aace-4d31-0bdef9599d8f",
-                          "operationType": "InvokeFabricPipeline"
-                        },
-                        "externalReferences": {
-                          "connection": "f7bbebae-157c-4582-8a6a-9ce8ac9c0c8c"
-                        },
-                        "policy": {
-                          "timeout": "0.12:00:00",
-                          "retry": 0,
-                          "retryIntervalInSeconds": 30,
-                          "secureInput": false,
-                          "secureOutput": false
-                        },
-                        "name": "Execute_SQLServer_Child",
-                        "description": "Executes Raw ingestion for the SQL Server source.",
-                        "dependsOn": []
-                      }
-                    ]
-                  },
-                  {
-                    "value": "SharePoint_File",
-                    "activities": [
-                      {
-                        "type": "InvokePipeline",
-                        "typeProperties": {
-                          "parameters": {
-                            "PipelineRunId": {
-                              "value": "@pipeline().RunId",
-                              "type": "Expression"
-                            },
-                            "SourceSystemId": {
-                              "value": "@string(item().SourceSystemId)",
-                              "type": "Expression"
-                            },
-                            "SourceConfigId": {
-                              "value": "@string(item().SourceConfigId)",
-                              "type": "Expression"
-                            },
-                            "LoadType": {
-                              "value": "@item().LoadType",
-                              "type": "Expression"
-                            }
-                          },
-                          "waitOnCompletion": true,
-                          "workspaceId": "00000000-0000-0000-0000-000000000000",
-                          "pipelineId": "11d0f6aa-2c3b-a8be-40c0-edbb5d47b5dd",
-                          "operationType": "InvokeFabricPipeline"
-                        },
-                        "externalReferences": {
-                          "connection": "f7bbebae-157c-4582-8a6a-9ce8ac9c0c8c"
-                        },
-                        "policy": {
-                          "timeout": "0.12:00:00",
-                          "retry": 0,
-                          "retryIntervalInSeconds": 30,
-                          "secureInput": false,
-                          "secureOutput": false
-                        },
-                        "name": "Execute_SharePoint_Child",
-                        "description": "Executes Raw ingestion for SharePoint source files.",
-                        "dependsOn": []
-                      }
-                    ]
-                  }
-                ],
-                "defaultActivities": []
-              },
-              "name": "Switch_Source_Type",
-              "description": "Routes each source configuration to its respective ingestion pipeline.",
-              "dependsOn": []
-            }
-          ]
-        },
-        "name": "ForEach_Source_Config",
-        "description": "Iterates through active source configurations for ingestion.",
+        "name": "Log_Master_Pipeline_Success",
+        "description": "Logs successful completion of both source ingestion pipelines.",
         "dependsOn": [
           {
-            "activity": "Lookup_Active_Source_Config",
+            "activity": "If_Execute_SQLServer",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          },
+          {
+            "activity": "If_Execute_SharePoint",
             "dependencyConditions": [
               "Succeeded"
             ]
           }
         ]
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceObject,\n    TargetObject,\n    Status,\n    ErrorMessage,\n    StartTime,\n    EndTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Pipeline',\n    'Master Pipeline',\n    'Healthcare Data Ingestion',\n    'Failed',\n    'One or more child pipelines failed.',\n    SYSUTCDATETIME(),\n    SYSUTCDATETIME()\n);",
+                "type": "Expression"
+              },
+              "type": "NonQuery"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Log_Master_SQLServer_Failure",
+        "description": "Logs failure when SQLServer ingestion pipeline fails.",
+        "dependsOn": [
+          {
+            "activity": "If_Execute_SQLServer",
+            "dependencyConditions": [
+              "Failed"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceObject,\n    TargetObject,\n    Status,\n    ErrorMessage,\n    StartTime,\n    EndTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Pipeline',\n    'Master Pipeline',\n    'Healthcare Data Ingestion',\n    'Failed',\n    'One or more child pipelines failed.',\n    SYSUTCDATETIME(),\n    SYSUTCDATETIME()\n);",
+                "type": "Expression"
+              },
+              "type": "NonQuery"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Log_Master_SharePoint_Failure",
+        "description": "Logs failure when Sharepoint ingestion pipeline fails.",
+        "dependsOn": [
+          {
+            "activity": "If_Execute_SharePoint",
+            "dependencyConditions": [
+              "Failed"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "IfCondition",
+        "typeProperties": {
+          "expression": {
+            "value": "@or(\n    equals(pipeline().parameters.SourceSystemType, 'ALL'),\n    equals(pipeline().parameters.SourceSystemType, 'SQLServer')\n)",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [
+            {
+              "type": "InvokePipeline",
+              "typeProperties": {
+                "parameters": {
+                  "PipelineRunId": {
+                    "value": "@pipeline().RunId",
+                    "type": "Expression"
+                  },
+                  "SourceSystemId": "6169931489497579521",
+                  "SourceConfigId": "@pipeline().parameters.SourceConfigId",
+                  "LoadType": "@pipeline().parameters.LoadType"
+                },
+                "waitOnCompletion": true,
+                "workspaceId": "00000000-0000-0000-0000-000000000000",
+                "pipelineId": "b7fb39cb-2a9c-aace-4d31-0bdef9599d8f",
+                "operationType": "InvokeFabricPipeline"
+              },
+              "externalReferences": {
+                "connection": "f7bbebae-157c-4582-8a6a-9ce8ac9c0c8c"
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Execute_SQLServer_Child",
+              "description": "Executes the SQL Server batch ingestion workflow.",
+              "dependsOn": []
+            }
+          ],
+          "ifFalseActivities": []
+        },
+        "name": "If_Execute_SQLServer",
+        "dependsOn": []
+      },
+      {
+        "type": "IfCondition",
+        "typeProperties": {
+          "expression": {
+            "value": "@or(\n    equals(pipeline().parameters.SourceSystemType, 'ALL'),\n    equals(pipeline().parameters.SourceSystemType, 'SharePoint')\n)",
+            "type": "Expression"
+          },
+          "ifTrueActivities": [
+            {
+              "type": "InvokePipeline",
+              "typeProperties": {
+                "parameters": {
+                  "PipelineRunId": {
+                    "value": "@pipeline().RunId",
+                    "type": "Expression"
+                  },
+                  "SourceSystemId": "3359685322018390017",
+                  "SourceConfigId": "@pipeline().parameters.SourceConfigId",
+                  "LoadType": "@pipeline().parameters.LoadType"
+                },
+                "waitOnCompletion": true,
+                "workspaceId": "00000000-0000-0000-0000-000000000000",
+                "pipelineId": "11d0f6aa-2c3b-a8be-40c0-edbb5d47b5dd",
+                "operationType": "InvokeFabricPipeline"
+              },
+              "externalReferences": {
+                "connection": "f7bbebae-157c-4582-8a6a-9ce8ac9c0c8c"
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Execute_SharePoint_Child",
+              "dependsOn": []
+            }
+          ],
+          "ifFalseActivities": []
+        },
+        "name": "If_Execute_SharePoint",
+        "dependsOn": []
       }
     ],
     "parameters": {
-      "SourceTypeFilter": {
+      "SourceSystemType": {
         "type": "string",
         "defaultValue": "ALL"
       },
-      "SourceConfigIdFilter": {
+      "SourceConfigId": {
         "type": "string",
         "defaultValue": "ALL"
       },
-      "LoadTypeFilter": {
+      "LoadType": {
         "type": "string",
         "defaultValue": "ALL"
       },
-      "BatchGroupFilter": {
+      "BatchGroup": {
         "type": "string",
         "defaultValue": "ALL"
       }

@@ -7,7 +7,7 @@
           "source": {
             "type": "DataWarehouseSource",
             "sqlReaderQuery": {
-              "value": "SELECT\n    SourceConfigId,\n    SourceSystemId,\n    SourceSchemaOrFolder,\n    SourceObjectName,\n    FileSheetOrDelimiter,\n    LoadType,\n    WatermarkColumn,\n    WatermarkType,\n    LastWatermarkValue,\n    TargetLakehouse,\n    TargetRawFolder,\n    TargetRawTableName,\n    BatchGroup\nFROM ctl.SourceConfig\nWHERE\n    SourceConfigId = '@{pipeline().parameters.SourceConfigId}'\n    AND SourceSystemId = '@{pipeline().parameters.SourceSystemId}'\n    AND IsActive = 1;",
+              "value": "\nSELECT\n    SourceConfigId,\n    SourceSystemId,\n    SourceSchemaOrFolder,\n    SourceObjectName,\n    FileSheetOrDelimiter,\n\n    CASE\n        WHEN UPPER(LTRIM(RTRIM('@{pipeline().parameters.LoadType}'))) = 'FULL'\n            THEN 'Full'\n\n        WHEN UPPER(LTRIM(RTRIM('@{pipeline().parameters.LoadType}'))) = 'INCREMENTAL'\n             AND WatermarkColumn IS NOT NULL\n             AND LTRIM(RTRIM(WatermarkColumn)) <> ''\n             AND PrimaryKeyColumn IS NOT NULL\n             AND LTRIM(RTRIM(PrimaryKeyColumn)) <> ''\n            THEN 'Incremental'\n\n        WHEN UPPER(LTRIM(RTRIM('@{pipeline().parameters.LoadType}'))) = 'INCREMENTAL'\n            THEN 'Full'\n\n        ELSE LoadType\n    END AS LoadType,\n\n    WatermarkColumn,\n    WatermarkType,\n    LastWatermarkValue,\n    TargetLakehouse,\n    TargetRawFolder,\n    TargetRawTableName,\n    BatchGroup,\n    PrimaryKeyColumn,\n    ChangeTrackingEnabled\n\nFROM ctl.SourceConfig\n\nWHERE\n    SourceSystemId = TRY_CONVERT(\n        BIGINT,\n        '@{pipeline().parameters.SourceSystemId}'\n    )\n    AND IsActive = 1\n\n    AND (\n        NULLIF(\n            LTRIM(RTRIM('@{pipeline().parameters.SourceConfigId}')),\n            ''\n        ) IS NULL\n\n        OR UPPER(\n            LTRIM(RTRIM('@{pipeline().parameters.SourceConfigId}'))\n        ) = 'ALL'\n\n        OR SourceConfigId = TRY_CONVERT(\n            BIGINT,\n            '@{pipeline().parameters.SourceConfigId}'\n        )\n    )\n\nORDER BY SourceConfigId;\n",
               "type": "Expression"
             },
             "partitionOption": "None",
@@ -29,7 +29,8 @@
               }
             },
             "annotations": []
-          }
+          },
+          "firstRowOnly": false
         },
         "policy": {
           "timeout": "0.12:00:00",
@@ -43,674 +44,21 @@
         "dependsOn": []
       },
       {
-        "type": "Script",
+        "type": "ForEach",
         "typeProperties": {
-          "scripts": [
-            {
-              "text": {
-                "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceConfigId,\n    SourceObject,\n    TargetObject,\n    Status,\n    StartTime\n)\nVALUES\n(\n    '@{pipeline().parameters.PipelineRunId}',\n    'Raw',\n    @{pipeline().parameters.SourceConfigId},\n    '@{activity('Lookup_Source_Config').output.firstRow.SourceObjectName}',\n    '@{activity('Lookup_Source_Config').output.firstRow.TargetLakehouse}.@{activity('Lookup_Source_Config').output.firstRow.TargetRawTableName}',\n    'Started',\n    SYSUTCDATETIME()\n);",
-                "type": "Expression"
-              },
-              "type": "NonQuery"
-            }
-          ],
-          "scriptBlockExecutionTimeout": "02:00:00"
-        },
-        "linkedService": {
-          "name": "WH_Healthcare_Analytics",
-          "properties": {
-            "type": "DataWarehouse",
-            "typeProperties": {
-              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
-              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
-              "workspaceId": "00000000-0000-0000-0000-000000000000"
-            },
-            "annotations": []
-          }
-        },
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0,
-          "retryIntervalInSeconds": 30,
-          "secureInput": false,
-          "secureOutput": false
-        },
-        "name": "Log_SQLServer_Table_Start",
-        "description": "Logs the start of SQL Server table ingestion.",
-        "dependsOn": [
-          {
-            "activity": "Lookup_Source_Config",
-            "dependencyConditions": [
-              "Succeeded"
-            ]
-          }
-        ]
-      },
-      {
-        "type": "Copy",
-        "typeProperties": {
-          "source": {
-            "type": "SqlServerSource",
-            "sqlReaderQuery": {
-              "value": "SELECT *\nFROM [synthea].[@{activity('Lookup_Source_Config').output.firstRow.SourceObjectName}];",
-              "type": "Expression"
-            },
-            "partitionOption": "None",
-            "queryTimeout": "02:00:00",
-            "datasetSettings": {
-              "type": "SqlServerTable",
-              "typeProperties": {
-                "database": "HealthcareDB"
-              },
-              "schema": [],
-              "externalReferences": {
-                "connection": "c57b008e-6864-4c87-8642-d22ff329a353"
-              },
-              "annotations": []
-            }
-          },
-          "sink": {
-            "type": "LakehouseTableSink",
-            "tableActionOption": "OverwriteSchema",
-            "applyVOrder": false,
-            "enableTimestampNtz": false,
-            "partitionOption": "None",
-            "datasetSettings": {
-              "type": "LakehouseTable",
-              "typeProperties": {
-                "schema": "synthea",
-                "table": {
-                  "value": "@activity('Lookup_Source_Config').output.firstRow.TargetRawTableName",
-                  "type": "Expression"
-                }
-              },
-              "schema": [],
-              "linkedService": {
-                "name": "LH_Healthcare_Batch",
-                "properties": {
-                  "type": "Lakehouse",
-                  "typeProperties": {
-                    "artifactId": "5e04eb1f-c47f-4f4d-8f15-c0b968990d0d",
-                    "workspaceId": "b1cfddcf-c5c9-4b5a-a13d-9407b3fc8cf7",
-                    "rootFolder": "Tables"
-                  },
-                  "annotations": []
-                }
-              },
-              "annotations": []
-            }
-          },
-          "translator": {
-            "type": "TabularTranslator",
-            "mappings": [
-              {
-                "source": {
-                  "name": "Id",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "36"
-                },
-                "sink": {
-                  "name": "Id",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Patient ID",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "36"
-                },
-                "sink": {
-                  "name": "Patient ID",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Provider ID",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "36"
-                },
-                "sink": {
-                  "name": "Provider ID",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Primary Patient Insurance ID",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "36"
-                },
-                "sink": {
-                  "name": "Primary Patient Insurance ID",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Secondary Patient Insurance ID",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "36"
-                },
-                "sink": {
-                  "name": "Secondary Patient Insurance ID",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Department ID",
-                  "type": "Int64",
-                  "physicalType": "bigint"
-                },
-                "sink": {
-                  "name": "Department ID",
-                  "physicalType": "long"
-                }
-              },
-              {
-                "source": {
-                  "name": "Patient Department ID",
-                  "type": "Int64",
-                  "physicalType": "bigint"
-                },
-                "sink": {
-                  "name": "Patient Department ID",
-                  "physicalType": "long"
-                }
-              },
-              {
-                "source": {
-                  "name": "Diagnosis1",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Diagnosis1",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Diagnosis2",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Diagnosis2",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Diagnosis3",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Diagnosis3",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Diagnosis4",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Diagnosis4",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Diagnosis5",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Diagnosis5",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Diagnosis6",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Diagnosis6",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Diagnosis7",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Diagnosis7",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Diagnosis8",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Diagnosis8",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Referring Provider ID",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "36"
-                },
-                "sink": {
-                  "name": "Referring Provider ID",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Appointment ID",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "36"
-                },
-                "sink": {
-                  "name": "Appointment ID",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Current Illness Date",
-                  "type": "DateTime",
-                  "physicalType": "datetime2",
-                  "precision": 0
-                },
-                "sink": {
-                  "name": "Current Illness Date",
-                  "physicalType": "timestamp"
-                }
-              },
-              {
-                "source": {
-                  "name": "Service Date",
-                  "type": "DateTime",
-                  "physicalType": "datetime2",
-                  "precision": 0
-                },
-                "sink": {
-                  "name": "Service Date",
-                  "physicalType": "timestamp"
-                }
-              },
-              {
-                "source": {
-                  "name": "Supervising Provider ID",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "36"
-                },
-                "sink": {
-                  "name": "Supervising Provider ID",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Status1",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "50"
-                },
-                "sink": {
-                  "name": "Status1",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Status2",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "50"
-                },
-                "sink": {
-                  "name": "Status2",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "StatusP",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "50"
-                },
-                "sink": {
-                  "name": "StatusP",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Outstanding1",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Outstanding1",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "Outstanding2",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "Outstanding2",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "OutstandingP",
-                  "type": "String",
-                  "physicalType": "varchar",
-                  "length": "100"
-                },
-                "sink": {
-                  "name": "OutstandingP",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "LastBilledDate1",
-                  "type": "String",
-                  "physicalType": "nvarchar",
-                  "length": "50"
-                },
-                "sink": {
-                  "name": "LastBilledDate1",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "LastBilledDate2",
-                  "type": "String",
-                  "physicalType": "nvarchar",
-                  "length": "50"
-                },
-                "sink": {
-                  "name": "LastBilledDate2",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "LastBilledDateP",
-                  "type": "String",
-                  "physicalType": "nvarchar",
-                  "length": "50"
-                },
-                "sink": {
-                  "name": "LastBilledDateP",
-                  "physicalType": "string"
-                }
-              },
-              {
-                "source": {
-                  "name": "HealthcareClaimTypeID1",
-                  "type": "Int32",
-                  "physicalType": "int"
-                },
-                "sink": {
-                  "name": "HealthcareClaimTypeID1",
-                  "physicalType": "integer"
-                }
-              },
-              {
-                "source": {
-                  "name": "HealthcareClaimTypeID2",
-                  "type": "Int32",
-                  "physicalType": "int"
-                },
-                "sink": {
-                  "name": "HealthcareClaimTypeID2",
-                  "physicalType": "integer"
-                }
-              }
-            ],
-            "typeConversion": true,
-            "typeConversionSettings": {
-              "allowDataTruncation": true,
-              "treatBooleanAsNumber": false
-            }
-          },
-          "enableStaging": false
-        },
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0,
-          "retryIntervalInSeconds": 30,
-          "secureInput": false,
-          "secureOutput": false
-        },
-        "name": "Copy_SQLServer_To_Raw",
-        "description": "Extracts the configured SQL Server table into the Raw Lakehouse.",
-        "state": "Inactive",
-        "onInactiveMarkAs": "Succeeded",
-        "dependsOn": []
-      },
-      {
-        "type": "Script",
-        "typeProperties": {
-          "scripts": [
-            {
-              "text": {
-                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
-                "type": "Expression"
-              },
-              "type": "NonQuery"
-            }
-          ],
-          "scriptBlockExecutionTimeout": "02:00:00"
-        },
-        "linkedService": {
-          "name": "WH_Healthcare_Analytics",
-          "properties": {
-            "type": "DataWarehouse",
-            "typeProperties": {
-              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
-              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
-              "workspaceId": "00000000-0000-0000-0000-000000000000"
-            },
-            "annotations": []
-          }
-        },
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0,
-          "retryIntervalInSeconds": 30,
-          "secureInput": false,
-          "secureOutput": false
-        },
-        "name": "Log_SQLServer_Table_Success",
-        "description": "Logs successful SQL Server table ingestion.",
-        "dependsOn": [
-          {
-            "activity": "If_Load_Type",
-            "dependencyConditions": [
-              "Succeeded"
-            ]
-          }
-        ]
-      },
-      {
-        "type": "Script",
-        "typeProperties": {
-          "scripts": [
-            {
-              "text": {
-                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage =  '@{replace(activity('Copy_SQLServer_Full_To_Raw').error.message, '''', '''''')}'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';\n\n\n",
-                "type": "Expression"
-              },
-              "type": "NonQuery"
-            }
-          ],
-          "scriptBlockExecutionTimeout": "02:00:00"
-        },
-        "linkedService": {
-          "name": "WH_Healthcare_Analytics",
-          "properties": {
-            "type": "DataWarehouse",
-            "typeProperties": {
-              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
-              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
-              "workspaceId": "00000000-0000-0000-0000-000000000000"
-            },
-            "annotations": []
-          }
-        },
-        "policy": {
-          "timeout": "0.12:00:00",
-          "retry": 0,
-          "retryIntervalInSeconds": 30,
-          "secureInput": false,
-          "secureOutput": false
-        },
-        "name": "Log_SQLServer_Table_Failure",
-        "description": "Logs errors when SQL Server table ingestion fails.",
-        "dependsOn": [
-          {
-            "activity": "If_Load_Type",
-            "dependencyConditions": [
-              "Failed"
-            ]
-          }
-        ]
-      },
-      {
-        "type": "IfCondition",
-        "typeProperties": {
-          "expression": {
-            "value": "@equals(activity('Lookup_Source_Config').output.firstRow.LoadType, 'Full')",
+          "isSequential": true,
+          "items": {
+            "value": "@activity('Lookup_Source_Config').output.value",
             "type": "Expression"
           },
-          "ifTrueActivities": [
-            {
-              "type": "Copy",
-              "typeProperties": {
-                "source": {
-                  "type": "SqlServerSource",
-                  "sqlReaderQuery": {
-                    "value": "SELECT *\nFROM [synthea].[@{activity('Lookup_Source_Config').output.firstRow.SourceObjectName}];",
-                    "type": "Expression"
-                  },
-                  "partitionOption": "None",
-                  "queryTimeout": "02:00:00",
-                  "datasetSettings": {
-                    "type": "SqlServerTable",
-                    "typeProperties": {
-                      "database": "HealthcareDB"
-                    },
-                    "schema": [],
-                    "externalReferences": {
-                      "connection": "c57b008e-6864-4c87-8642-d22ff329a353"
-                    },
-                    "annotations": []
-                  }
-                },
-                "sink": {
-                  "type": "LakehouseTableSink",
-                  "tableActionOption": "OverwriteSchema",
-                  "applyVOrder": false,
-                  "enableTimestampNtz": false,
-                  "partitionOption": "None",
-                  "datasetSettings": {
-                    "type": "LakehouseTable",
-                    "typeProperties": {
-                      "schema": "synthea",
-                      "table": {
-                        "value": "@activity('Lookup_Source_Config').output.firstRow.TargetRawTableName",
-                        "type": "Expression"
-                      }
-                    },
-                    "schema": [],
-                    "linkedService": {
-                      "name": "LH_Healthcare_Batch",
-                      "properties": {
-                        "type": "Lakehouse",
-                        "typeProperties": {
-                          "artifactId": "68990d0d-c0b9-8f15-4f4d-c47f5e04eb1f",
-                          "workspaceId": "00000000-0000-0000-0000-000000000000",
-                          "rootFolder": "Tables"
-                        },
-                        "annotations": []
-                      }
-                    },
-                    "annotations": []
-                  }
-                },
-                "translator": {
-                  "type": "TabularTranslator",
-                  "typeConversion": true,
-                  "typeConversionSettings": {
-                    "allowDataTruncation": true,
-                    "treatBooleanAsNumber": false
-                  }
-                },
-                "enableStaging": false
-              },
-              "policy": {
-                "timeout": "0.12:00:00",
-                "retry": 0,
-                "retryIntervalInSeconds": 30,
-                "secureInput": false,
-                "secureOutput": false
-              },
-              "name": "Copy_SQLServer_Full_To_Raw",
-              "description": "Loads the complete SQL Server table into the Raw Lakehouse.",
-              "dependsOn": []
-            },
+          "activities": [
             {
               "type": "Script",
               "typeProperties": {
                 "scripts": [
                   {
                     "text": {
-                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';",
+                      "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceConfigId,\n    SourceObject,\n    TargetObject,\n    Status,\n    StartTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Raw',\n    @{item().SourceConfigId},\n    '@{item().SourceSchemaOrFolder}.@{item().SourceObjectName}',\n    '@{item().TargetRawFolder}.@{item().TargetRawTableName}',\n    'Started',\n    SYSUTCDATETIME()\n);",
                       "type": "Expression"
                     },
                     "type": "NonQuery"
@@ -737,11 +85,48 @@
                 "secureInput": false,
                 "secureOutput": false
               },
-              "name": "Log_SQLServer_Table_Success_New",
-              "description": "Logs successful SQL Server table ingestion.",
+              "name": "Log_SQLServer_Table_Start_Loop",
+              "description": "Inserts a Started record into ctl.ExecutionLog.",
+              "dependsOn": []
+            },
+            {
+              "type": "Script",
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "text": {
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    WatermarkFrom = '@{activity('Lookup_Last_Successful_Watermark').output.firstRow.LastWatermarkValue}',\n    WatermarkTo = '@{activity('Lookup_Current_Source_Watermark').output.firstRow.CurrentWatermarkValue}',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().RunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';",
+                      "type": "Expression"
+                    },
+                    "type": "NonQuery"
+                  }
+                ],
+                "scriptBlockExecutionTimeout": "02:00:00"
+              },
+              "linkedService": {
+                "name": "WH_Healthcare_Analytics",
+                "properties": {
+                  "type": "DataWarehouse",
+                  "typeProperties": {
+                    "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                    "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                    "workspaceId": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 3,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Log_SQLServer_Table_Success_Loop",
+              "description": "Records successful ingestion and updates the watermark boundaries for the current source table.",
               "dependsOn": [
                 {
-                  "activity": "Copy_SQLServer_Full_To_Raw",
+                  "activity": "If_ChangeTracking_Enabled",
                   "dependencyConditions": [
                     "Succeeded"
                   ]
@@ -754,7 +139,7 @@
                 "scripts": [
                   {
                     "text": {
-                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage =  '@{replace(activity('Copy_SQLServer_Full_To_Raw').error.message, '''', '''''')}'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{pipeline().parameters.SourceConfigId}\n    AND Status = 'Started';\n\n\n",
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = '@{activity('If_ChangeTracking_Enabled').error.message}'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';",
                       "type": "Expression"
                     },
                     "type": "NonQuery"
@@ -776,44 +161,52 @@
               },
               "policy": {
                 "timeout": "0.12:00:00",
-                "retry": 0,
+                "retry": 3,
                 "retryIntervalInSeconds": 30,
                 "secureInput": false,
                 "secureOutput": false
               },
-              "name": "Log_SQLServer_Table_Failure_New",
-              "description": "Logs errors when SQL Server table ingestion fails.",
+              "name": "Log_SQLServer_Table_Failure_Loop",
+              "description": "Logs SQL Server table ingestion failures for the current source configuration.",
               "dependsOn": [
                 {
-                  "activity": "Copy_SQLServer_Full_To_Raw",
+                  "activity": "If_ChangeTracking_Enabled",
                   "dependencyConditions": [
-                    "Failed"
+                    "Failed",
+                    "Skipped"
                   ]
                 }
               ]
-            }
-          ],
-          "ifFalseActivities": [
+            },
             {
-              "type": "Copy",
+              "type": "Lookup",
               "typeProperties": {
                 "source": {
-                  "type": "SqlServerSource",
+                  "type": "DataWarehouseSource",
+                  "sqlReaderQuery": {
+                    "value": "SELECT\n    COALESCE(\n        (\n            SELECT TOP 1 WatermarkTo\n            FROM ctl.ExecutionLog\n            WHERE SourceConfigId = S.SourceConfigId\n              AND Stage = 'Raw'\n              AND Status = 'Passed'\n              AND WatermarkTo IS NOT NULL\n            ORDER BY EndTime DESC\n        ),\n        CAST(S.LastWatermarkValue AS VARCHAR(100))\n    ) AS LastWatermarkValue\nFROM ctl.SourceConfig S\nWHERE S.SourceConfigId = @{item().SourceConfigId};",
+                    "type": "Expression"
+                  },
                   "partitionOption": "None",
-                  "queryTimeout": "02:00:00",
-                  "datasetSettings": {
-                    "type": "SqlServerTable",
-                    "typeProperties": {
-                      "database": "HealthcareDB"
-                    },
-                    "schema": [],
-                    "externalReferences": {
-                      "connection": "c57b008e-6864-4c87-8642-d22ff329a353"
-                    },
-                    "annotations": []
-                  }
+                  "queryTimeout": "02:00:00"
                 },
-                "enableStaging": false
+                "datasetSettings": {
+                  "type": "DataWarehouseTable",
+                  "schema": [],
+                  "linkedService": {
+                    "name": "WH_Healthcare_Analytics",
+                    "properties": {
+                      "type": "DataWarehouse",
+                      "typeProperties": {
+                        "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                        "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                        "workspaceId": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "annotations": []
+                    }
+                  },
+                  "annotations": []
+                }
               },
               "policy": {
                 "timeout": "0.12:00:00",
@@ -822,19 +215,475 @@
                 "secureInput": false,
                 "secureOutput": false
               },
-              "name": "Copy_SQLServer_Incremental_To_Raw",
-              "description": "Loads incremental SQL Server records into the Raw Lakehouse.",
-              "state": "Inactive",
-              "onInactiveMarkAs": "Succeeded",
-              "dependsOn": []
+              "name": "Lookup_Last_Successful_Watermark",
+              "description": "Retrieves the last successfully processed watermark from ctl.ExecutionLog, falling back to ctl.SourceConfig.",
+              "dependsOn": [
+                {
+                  "activity": "Log_SQLServer_Table_Start_Loop",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Lookup",
+              "typeProperties": {
+                "source": {
+                  "type": "SqlServerSource",
+                  "sqlReaderQuery": {
+                    "value": "@if(\n    empty(item().WatermarkColumn),\n    'SELECT CAST(NULL AS VARCHAR(100)) AS CurrentWatermarkValue',\n    concat(\n        'SELECT CAST(MAX([', item().WatermarkColumn,\n        ']) AS VARCHAR(100)) AS CurrentWatermarkValue FROM [',\n        item().SourceSchemaOrFolder, '].[',\n        item().SourceObjectName, ']'\n    )\n)",
+                    "type": "Expression"
+                  },
+                  "partitionOption": "None",
+                  "queryTimeout": "02:00:00"
+                },
+                "datasetSettings": {
+                  "type": "SqlServerTable",
+                  "typeProperties": {
+                    "database": "HealthcareDB"
+                  },
+                  "schema": [],
+                  "externalReferences": {
+                    "connection": "c57b008e-6864-4c87-8642-d22ff329a353"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Lookup_Current_Source_Watermark",
+              "description": "Retrieves the maximum watermark value from the current SQL Server source table.",
+              "dependsOn": [
+                {
+                  "activity": "Lookup_Last_Successful_Watermark",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "IfCondition",
+              "typeProperties": {
+                "expression": {
+                  "value": "@and(\n    equals(item().LoadType, 'Incremental'),\n    equals(item().ChangeTrackingEnabled, true)\n)",
+                  "type": "Expression"
+                },
+                "ifTrueActivities": [
+                  {
+                    "type": "Lookup",
+                    "typeProperties": {
+                      "source": {
+                        "type": "DataWarehouseSource",
+                        "sqlReaderQuery": {
+                          "value": "SELECT\n    COALESCE(MAX(LastChangeTrackingVersion), 0)\n        AS LastChangeTrackingVersion\nFROM ctl.WatermarkConfig\nWHERE SourceConfigId = @{item().SourceConfigId}\n  AND TrackingType = 'ChangeTracking'\n  AND IsActive = 1;",
+                          "type": "Expression"
+                        },
+                        "partitionOption": "None",
+                        "queryTimeout": "02:00:00"
+                      },
+                      "datasetSettings": {
+                        "type": "DataWarehouseTable",
+                        "schema": [],
+                        "linkedService": {
+                          "name": "WH_Healthcare_Analytics",
+                          "properties": {
+                            "type": "DataWarehouse",
+                            "typeProperties": {
+                              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                              "workspaceId": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "annotations": []
+                          }
+                        },
+                        "annotations": []
+                      }
+                    },
+                    "policy": {
+                      "timeout": "0.12:00:00",
+                      "retry": 0,
+                      "retryIntervalInSeconds": 30,
+                      "secureInput": false,
+                      "secureOutput": false
+                    },
+                    "name": "Lookup_Last_ChangeTracking_Version",
+                    "dependsOn": []
+                  },
+                  {
+                    "type": "Copy",
+                    "typeProperties": {
+                      "source": {
+                        "type": "SqlServerSource",
+                        "sqlReaderQuery": {
+                          "value": "DECLARE @SchemaName SYSNAME = '@{item().SourceSchemaOrFolder}';\nDECLARE @TableName SYSNAME = '@{item().SourceObjectName}';\nDECLARE @PrimaryKeys NVARCHAR(500) = '@{item().PrimaryKeyColumn}';\n\nDECLARE @LastVersion BIGINT =\n    @{activity('Lookup_Last_ChangeTracking_Version').output.firstRow.LastChangeTrackingVersion};\n\nDECLARE @CurrentVersion BIGINT =\n    @{activity('Lookup_Current_ChangeTracking_Version').output.firstRow.CurrentChangeTrackingVersion};\n\nDECLARE @ObjectName NVARCHAR(517) =\n    QUOTENAME(@SchemaName) + '.' + QUOTENAME(@TableName);\n\nDECLARE @ObjectId INT = OBJECT_ID(@ObjectName);\n\nIF @ObjectId IS NULL\n    THROW 51000, 'Source table not found.', 1;\n\nIF @LastVersion < CHANGE_TRACKING_MIN_VALID_VERSION(@ObjectId)\n    THROW 51001, 'Change Tracking version expired. Full Load required.', 1;\n\nDECLARE @KeyColumns NVARCHAR(MAX);\n\nSELECT @KeyColumns =\n    STRING_AGG(\n        CAST(\n            'CT.' + QUOTENAME(LTRIM(RTRIM(value))) +\n            ' AS ' + QUOTENAME('CT_PK_' + LTRIM(RTRIM(value)))\n            AS NVARCHAR(MAX)\n        ),\n        ','\n    )\nFROM STRING_SPLIT(@PrimaryKeys, ',');\n\nIF @KeyColumns IS NULL\n    THROW 51002, 'Primary key metadata is missing.', 1;\n\nDECLARE @SQL NVARCHAR(MAX) =\n    N'SELECT\n        CT.SYS_CHANGE_VERSION,\n        CT.SYS_CHANGE_OPERATION,\n        ' + @KeyColumns + N',\n        A.*\n      FROM CHANGETABLE(CHANGES ' + @ObjectName +\n      N', @LastVersion) AS CT\n      LEFT JOIN ' + @ObjectName + N' AS A\n        ON ' +\n        (\n            SELECT STRING_AGG(\n                CAST(\n                    'CT.' + QUOTENAME(LTRIM(RTRIM(value))) +\n                    ' = A.' + QUOTENAME(LTRIM(RTRIM(value)))\n                    AS NVARCHAR(MAX)\n                ),\n                ' AND '\n            )\n            FROM STRING_SPLIT(@PrimaryKeys, ',')\n        ) +\n      N'\n      WHERE CT.SYS_CHANGE_VERSION > @LastVersion\n        AND CT.SYS_CHANGE_VERSION <= @CurrentVersion;';\n\nEXEC sp_executesql\n    @SQL,\n    N'@LastVersion BIGINT, @CurrentVersion BIGINT',\n    @LastVersion,\n    @CurrentVersion;",
+                          "type": "Expression"
+                        },
+                        "partitionOption": "None",
+                        "queryTimeout": "02:00:00",
+                        "datasetSettings": {
+                          "type": "SqlServerTable",
+                          "typeProperties": {
+                            "database": "HealthcareDB"
+                          },
+                          "schema": [],
+                          "externalReferences": {
+                            "connection": "c57b008e-6864-4c87-8642-d22ff329a353"
+                          },
+                          "annotations": []
+                        }
+                      },
+                      "sink": {
+                        "type": "ParquetSink",
+                        "formatSettings": {
+                          "type": "ParquetWriteSettings",
+                          "enableVertiParquet": true
+                        },
+                        "storeSettings": {
+                          "type": "LakehouseWriteSettings"
+                        },
+                        "datasetSettings": {
+                          "type": "Parquet",
+                          "typeProperties": {
+                            "location": {
+                              "type": "LakehouseLocation",
+                              "folderPath": {
+                                "value": "@concat('ct_staging/', item().SourceObjectName)",
+                                "type": "Expression"
+                              },
+                              "fileName": {
+                                "value": "@concat('CT_Changes_', item().SourceObjectName, '_', pipeline().RunId, '.parquet')",
+                                "type": "Expression"
+                              }
+                            },
+                            "compressionCodec": "snappy"
+                          },
+                          "schema": [],
+                          "linkedService": {
+                            "name": "LH_Healthcare_Batch",
+                            "properties": {
+                              "type": "Lakehouse",
+                              "typeProperties": {
+                                "artifactId": "68990d0d-c0b9-8f15-4f4d-c47f5e04eb1f",
+                                "workspaceId": "00000000-0000-0000-0000-000000000000",
+                                "rootFolder": "Files"
+                              },
+                              "annotations": []
+                            }
+                          },
+                          "annotations": []
+                        }
+                      },
+                      "translator": {
+                        "type": "TabularTranslator",
+                        "typeConversion": true,
+                        "typeConversionSettings": {
+                          "allowDataTruncation": true,
+                          "treatBooleanAsNumber": false
+                        }
+                      },
+                      "enableStaging": false
+                    },
+                    "policy": {
+                      "timeout": "0.12:00:00",
+                      "retry": 0,
+                      "retryIntervalInSeconds": 30,
+                      "secureInput": false,
+                      "secureOutput": false
+                    },
+                    "name": "Copy_ChangeTracking_To_Staging",
+                    "dependsOn": [
+                      {
+                        "activity": "Lookup_Current_ChangeTracking_Version",
+                        "dependencyConditions": [
+                          "Succeeded"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "TridentNotebook",
+                    "typeProperties": {
+                      "notebookId": "6cf1b662-4bd7-b0e2-4269-7bde26f2c4f1",
+                      "workspaceId": "00000000-0000-0000-0000-000000000000",
+                      "parameters": {
+                        "SourceConfigId": {
+                          "value": {
+                            "value": "@string(item().SourceConfigId)",
+                            "type": "Expression"
+                          },
+                          "type": "string"
+                        },
+                        "SourceSchema": {
+                          "value": {
+                            "value": "@item().SourceSchemaOrFolder",
+                            "type": "Expression"
+                          },
+                          "type": "string"
+                        },
+                        "SourceTable": {
+                          "value": {
+                            "value": "@item().SourceObjectName",
+                            "type": "Expression"
+                          },
+                          "type": "string"
+                        },
+                        "TargetSchema": {
+                          "value": {
+                            "value": "@last(split(item().TargetRawFolder,'/'))",
+                            "type": "Expression"
+                          },
+                          "type": "string"
+                        },
+                        "TargetTable": {
+                          "value": {
+                            "value": "@item().TargetRawTableName",
+                            "type": "Expression"
+                          },
+                          "type": "string"
+                        },
+                        "PrimaryKeyColumn": {
+                          "value": {
+                            "value": "@item().PrimaryKeyColumn",
+                            "type": "Expression"
+                          },
+                          "type": "string"
+                        },
+                        "LastChangeTrackingVersion": {
+                          "value": {
+                            "value": "@string(activity('Lookup_Last_ChangeTracking_Version').output.firstRow.LastChangeTrackingVersion)",
+                            "type": "Expression"
+                          },
+                          "type": "string"
+                        },
+                        "CurrentChangeTrackingVersion": {
+                          "value": {
+                            "value": "@string(activity('Lookup_Current_ChangeTracking_Version').output.firstRow.CurrentChangeTrackingVersion)",
+                            "type": "Expression"
+                          },
+                          "type": "string"
+                        },
+                        "PipelineRunId": {
+                          "value": {
+                            "value": "@pipeline().RunId",
+                            "type": "Expression"
+                          },
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "policy": {
+                      "timeout": "0.12:00:00",
+                      "retry": 0,
+                      "retryIntervalInSeconds": 30,
+                      "secureInput": false,
+                      "secureOutput": false
+                    },
+                    "name": "NB_Process_ChangeTracking",
+                    "dependsOn": [
+                      {
+                        "activity": "Copy_ChangeTracking_To_Staging",
+                        "dependencyConditions": [
+                          "Succeeded"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Script",
+                    "typeProperties": {
+                      "scripts": [
+                        {
+                          "text": {
+                            "value": "DECLARE @SourceConfigId BIGINT =\n    @{item().SourceConfigId};\nDECLARE @CurrentVersion BIGINT =\n    @{activity('Lookup_Current_ChangeTracking_Version').output.firstRow.CurrentChangeTrackingVersion};\nUPDATE ctl.WatermarkConfig\nSET\n    LastChangeTrackingVersion = @CurrentVersion,\n    LastSuccessfulLoadDate = SYSUTCDATETIME(),\n    ModifiedDate = SYSUTCDATETIME()\nWHERE SourceConfigId = @SourceConfigId\n  AND TrackingType = 'ChangeTracking'\n  AND IsActive = 1;\nIF @@ROWCOUNT = 0\nBEGIN\n    INSERT INTO ctl.WatermarkConfig\n    (\n        SourceConfigId,\n        TrackingType,\n        WatermarkColumn,\n        LastWatermarkValue,\n        LastChangeTrackingVersion,\n        LastSuccessfulLoadDate,\n        IsActive,\n        CreatedDate,\n        ModifiedDate\n    )\n    VALUES\n    (\n        @SourceConfigId,\n        'ChangeTracking',\n        NULL,\n        NULL,\n        @CurrentVersion,\n        SYSUTCDATETIME(),\n        1,\n        SYSUTCDATETIME(),\n        NULL\n    );\nEND;",
+                            "type": "Expression"
+                          },
+                          "type": "NonQuery"
+                        }
+                      ],
+                      "scriptBlockExecutionTimeout": "02:00:00"
+                    },
+                    "linkedService": {
+                      "name": "WH_Healthcare_Analytics",
+                      "properties": {
+                        "type": "DataWarehouse",
+                        "typeProperties": {
+                          "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                          "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                          "workspaceId": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "annotations": []
+                      }
+                    },
+                    "policy": {
+                      "timeout": "0.12:00:00",
+                      "retry": 0,
+                      "retryIntervalInSeconds": 30,
+                      "secureInput": false,
+                      "secureOutput": false
+                    },
+                    "name": "Update_ChangeTracking_Watermark",
+                    "dependsOn": [
+                      {
+                        "activity": "NB_Process_ChangeTracking",
+                        "dependencyConditions": [
+                          "Succeeded"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Lookup",
+                    "typeProperties": {
+                      "source": {
+                        "type": "SqlServerSource",
+                        "sqlReaderQuery": {
+                          "value": "\nDECLARE @SchemaName SYSNAME = '@{item().SourceSchemaOrFolder}';\nDECLARE @TableName SYSNAME = '@{item().SourceObjectName}';\n\nDECLARE @ObjectName NVARCHAR(517) =\n    QUOTENAME(@SchemaName) + '.' + QUOTENAME(@TableName);\n\nDECLARE @ObjectId INT = OBJECT_ID(@ObjectName);\n\nSELECT\n    CHANGE_TRACKING_CURRENT_VERSION() AS CurrentChangeTrackingVersion,\n    CASE\n        WHEN @ObjectId IS NOT NULL\n        THEN CHANGE_TRACKING_MIN_VALID_VERSION(@ObjectId)\n        ELSE NULL\n    END AS MinValidVersion;\n",
+                          "type": "Expression"
+                        },
+                        "partitionOption": "None",
+                        "queryTimeout": "02:00:00"
+                      },
+                      "datasetSettings": {
+                        "type": "SqlServerTable",
+                        "typeProperties": {
+                          "database": "HealthcareDB"
+                        },
+                        "schema": [],
+                        "externalReferences": {
+                          "connection": "c57b008e-6864-4c87-8642-d22ff329a353"
+                        },
+                        "annotations": []
+                      }
+                    },
+                    "policy": {
+                      "timeout": "0.12:00:00",
+                      "retry": 0,
+                      "retryIntervalInSeconds": 30,
+                      "secureInput": false,
+                      "secureOutput": false
+                    },
+                    "name": "Lookup_Current_ChangeTracking_Version",
+                    "dependsOn": [
+                      {
+                        "activity": "Lookup_Last_ChangeTracking_Version",
+                        "dependencyConditions": [
+                          "Succeeded"
+                        ]
+                      }
+                    ]
+                  }
+                ],
+                "ifFalseActivities": [
+                  {
+                    "type": "Copy",
+                    "typeProperties": {
+                      "source": {
+                        "type": "SqlServerSource",
+                        "sqlReaderQuery": {
+                          "value": "@if(\n    or(\n        equals(item().LoadType, 'Full'),\n        empty(item().WatermarkColumn)\n    ),\n    concat(\n        'SELECT * FROM [',\n        item().SourceSchemaOrFolder,\n        '].[', item().SourceObjectName, ']'\n    ),\n    if(\n        equals(item().WatermarkType, 'Numeric'),\n        concat(\n            'SELECT * FROM [',\n            item().SourceSchemaOrFolder,\n            '].[', item().SourceObjectName,\n            '] WHERE [', item().WatermarkColumn,\n            '] > ',\n            coalesce(activity('Lookup_Last_Successful_Watermark').output.firstRow.LastWatermarkValue, '0'),\n            ' AND [', item().WatermarkColumn,\n            '] <= ',\n            activity('Lookup_Current_Source_Watermark').output.firstRow.CurrentWatermarkValue\n        ),\n        concat(\n            'SELECT * FROM [',\n            item().SourceSchemaOrFolder,\n            '].[', item().SourceObjectName,\n            '] WHERE [', item().WatermarkColumn,\n            '] > ''',\n            coalesce(activity('Lookup_Last_Successful_Watermark').output.firstRow.LastWatermarkValue, ''),\n            ''' AND [', item().WatermarkColumn,\n            '] <= ''',\n            activity('Lookup_Current_Source_Watermark').output.firstRow.CurrentWatermarkValue,\n            ''''\n        )\n    )\n)",
+                          "type": "Expression"
+                        },
+                        "partitionOption": "None",
+                        "queryTimeout": "02:00:00",
+                        "datasetSettings": {
+                          "type": "SqlServerTable",
+                          "typeProperties": {
+                            "database": "HealthcareDB"
+                          },
+                          "schema": [],
+                          "externalReferences": {
+                            "connection": "c57b008e-6864-4c87-8642-d22ff329a353"
+                          },
+                          "annotations": []
+                        }
+                      },
+                      "sink": {
+                        "type": "LakehouseTableSink",
+                        "tableActionOption": {
+                          "value": "@if(\n    equals(item().LoadType, 'Full'),\n    'Overwrite',\n    'Upsert'\n)",
+                          "type": "Expression"
+                        },
+                        "applyVOrder": false,
+                        "enableTimestampNtz": false,
+                        "upsertSettings": {
+                          "keys": {
+                            "value": "@split(item().PrimaryKeyColumn, ',')",
+                            "type": "Expression"
+                          }
+                        },
+                        "partitionOption": "None",
+                        "datasetSettings": {
+                          "type": "LakehouseTable",
+                          "typeProperties": {
+                            "schema": "synthea",
+                            "table": {
+                              "value": "@item().TargetRawTableName",
+                              "type": "Expression"
+                            }
+                          },
+                          "schema": [],
+                          "linkedService": {
+                            "name": "LH_Healthcare_Batch",
+                            "properties": {
+                              "type": "Lakehouse",
+                              "typeProperties": {
+                                "artifactId": "68990d0d-c0b9-8f15-4f4d-c47f5e04eb1f",
+                                "workspaceId": "00000000-0000-0000-0000-000000000000",
+                                "rootFolder": "Tables"
+                              },
+                              "annotations": []
+                            }
+                          },
+                          "annotations": []
+                        }
+                      },
+                      "translator": {
+                        "type": "TabularTranslator",
+                        "typeConversion": true,
+                        "typeConversionSettings": {
+                          "allowDataTruncation": true,
+                          "treatBooleanAsNumber": false
+                        }
+                      },
+                      "enableStaging": false
+                    },
+                    "policy": {
+                      "timeout": "0.12:00:00",
+                      "retry": 0,
+                      "retryIntervalInSeconds": 30,
+                      "secureInput": false,
+                      "secureOutput": false
+                    },
+                    "name": "Copy_SQLServer_To_Raw_Loop",
+                    "description": "Dynamically extracts full or incremental records based on source metadata and the last successful watermark",
+                    "dependsOn": []
+                  }
+                ]
+              },
+              "name": "If_ChangeTracking_Enabled",
+              "dependsOn": [
+                {
+                  "activity": "Lookup_Current_Source_Watermark",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
             }
           ]
         },
-        "name": "If_Load_Type",
-        "description": "Routes ingestion based on the configured load type.",
+        "name": "ForEach_SQLServer_Source_Config",
+        "description": "Iterates through all active SQL Server source configurations for batch ingestion.",
         "dependsOn": [
           {
-            "activity": "Log_SQLServer_Table_Start",
+            "activity": "Lookup_Source_Config",
             "dependencyConditions": [
               "Succeeded"
             ]
@@ -847,13 +696,16 @@
         "type": "string"
       },
       "SourceSystemId": {
-        "type": "string"
+        "type": "string",
+        "defaultValue": "6169931489497579521"
       },
       "SourceConfigId": {
-        "type": "string"
+        "type": "string",
+        "defaultValue": "ALL"
       },
       "LoadType": {
-        "type": "string"
+        "type": "string",
+        "defaultValue": "Full"
       }
     }
   }
