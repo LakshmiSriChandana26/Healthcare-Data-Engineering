@@ -1,0 +1,393 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "type": "Lookup",
+        "typeProperties": {
+          "source": {
+            "type": "DataWarehouseSource",
+            "sqlReaderQuery": {
+              "value": "\nSELECT\n    SourceConfigId,\n    SourceSystemId,\n    SourceSchemaOrFolder,\n    SourceObjectName,\n    FileSheetOrDelimiter,\n\n    CASE\n        WHEN UPPER(LTRIM(RTRIM('@{pipeline().parameters.LoadType}'))) = 'FULL'\n            THEN 'Full'\n\n        WHEN UPPER(LTRIM(RTRIM('@{pipeline().parameters.LoadType}'))) = 'INCREMENTAL'\n             AND WatermarkColumn IS NOT NULL\n             AND LTRIM(RTRIM(WatermarkColumn)) <> ''\n             AND PrimaryKeyColumn IS NOT NULL\n             AND LTRIM(RTRIM(PrimaryKeyColumn)) <> ''\n            THEN 'Incremental'\n\n        WHEN UPPER(LTRIM(RTRIM('@{pipeline().parameters.LoadType}'))) = 'INCREMENTAL'\n            THEN 'Full'\n\n        ELSE LoadType\n    END AS LoadType,\n\n    WatermarkColumn,\n    WatermarkType,\n    LastWatermarkValue,\n    TargetLakehouse,\n    TargetRawFolder,\n    TargetRawTableName,\n    BatchGroup,\n    PrimaryKeyColumn\n\nFROM ctl.SourceConfig\n\nWHERE\n    SourceSystemId = TRY_CONVERT(\n        BIGINT,\n        '@{pipeline().parameters.SourceSystemId}'\n    )\n    AND IsActive = 1\n\n    AND (\n        NULLIF(\n            LTRIM(RTRIM('@{pipeline().parameters.SourceConfigId}')),\n            ''\n        ) IS NULL\n\n        OR UPPER(\n            LTRIM(RTRIM('@{pipeline().parameters.SourceConfigId}'))\n        ) = 'ALL'\n\n        OR SourceConfigId = TRY_CONVERT(\n            BIGINT,\n            '@{pipeline().parameters.SourceConfigId}'\n        )\n    )\n\nORDER BY SourceConfigId;\n",
+              "type": "Expression"
+            },
+            "partitionOption": "None",
+            "queryTimeout": "02:00:00"
+          },
+          "datasetSettings": {
+            "type": "DataWarehouseTable",
+            "schema": [],
+            "linkedService": {
+              "name": "WH_Healthcare_Analytics",
+              "properties": {
+                "type": "DataWarehouse",
+                "typeProperties": {
+                  "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                  "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                  "workspaceId": "00000000-0000-0000-0000-000000000000"
+                },
+                "annotations": []
+              }
+            },
+            "annotations": []
+          },
+          "firstRowOnly": false
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Lookup_Source_Config",
+        "description": "Retrieves source configuration for the selected SQL Server table.",
+        "dependsOn": []
+      },
+      {
+        "type": "ForEach",
+        "typeProperties": {
+          "isSequential": true,
+          "items": {
+            "value": "@activity('Lookup_Source_Config').output.value",
+            "type": "Expression"
+          },
+          "activities": [
+            {
+              "type": "Script",
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "text": {
+                      "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceConfigId,\n    SourceObject,\n    TargetObject,\n    Status,\n    StartTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Raw',\n    @{item().SourceConfigId},\n    '@{item().SourceSchemaOrFolder}.@{item().SourceObjectName}',\n    '@{item().TargetRawFolder}.@{item().TargetRawTableName}',\n    'Started',\n    SYSUTCDATETIME()\n);",
+                      "type": "Expression"
+                    },
+                    "type": "NonQuery"
+                  }
+                ],
+                "scriptBlockExecutionTimeout": "02:00:00"
+              },
+              "linkedService": {
+                "name": "WH_Healthcare_Analytics",
+                "properties": {
+                  "type": "DataWarehouse",
+                  "typeProperties": {
+                    "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                    "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                    "workspaceId": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Log_SQLServer_Table_Start_Loop",
+              "description": "Inserts a Started record into ctl.ExecutionLog.",
+              "dependsOn": []
+            },
+            {
+              "type": "Copy",
+              "typeProperties": {
+                "source": {
+                  "type": "SqlServerSource",
+                  "sqlReaderQuery": {
+                    "value": "@if(\n    or(\n        equals(item().LoadType, 'Full'),\n        empty(item().WatermarkColumn)\n    ),\n    concat(\n        'SELECT * FROM [',\n        item().SourceSchemaOrFolder,\n        '].[', item().SourceObjectName, ']'\n    ),\n    if(\n        equals(item().WatermarkType, 'Numeric'),\n        concat(\n            'SELECT * FROM [',\n            item().SourceSchemaOrFolder,\n            '].[', item().SourceObjectName,\n            '] WHERE [', item().WatermarkColumn,\n            '] > ',\n            coalesce(activity('Lookup_Last_Successful_Watermark').output.firstRow.LastWatermarkValue, '0'),\n            ' AND [', item().WatermarkColumn,\n            '] <= ',\n            activity('Lookup_Current_Source_Watermark').output.firstRow.CurrentWatermarkValue\n        ),\n        concat(\n            'SELECT * FROM [',\n            item().SourceSchemaOrFolder,\n            '].[', item().SourceObjectName,\n            '] WHERE [', item().WatermarkColumn,\n            '] > ''',\n            coalesce(activity('Lookup_Last_Successful_Watermark').output.firstRow.LastWatermarkValue, ''),\n            ''' AND [', item().WatermarkColumn,\n            '] <= ''',\n            activity('Lookup_Current_Source_Watermark').output.firstRow.CurrentWatermarkValue,\n            ''''\n        )\n    )\n)",
+                    "type": "Expression"
+                  },
+                  "partitionOption": "None",
+                  "queryTimeout": "02:00:00",
+                  "datasetSettings": {
+                    "type": "SqlServerTable",
+                    "typeProperties": {
+                      "database": "HealthcareDB"
+                    },
+                    "schema": [],
+                    "externalReferences": {
+                      "connection": "c57b008e-6864-4c87-8642-d22ff329a353"
+                    },
+                    "annotations": []
+                  }
+                },
+                "sink": {
+                  "type": "LakehouseTableSink",
+                  "tableActionOption": {
+                    "value": "@if(\n    equals(item().LoadType, 'Full'),\n    'Overwrite',\n    'Upsert'\n)",
+                    "type": "Expression"
+                  },
+                  "applyVOrder": false,
+                  "enableTimestampNtz": false,
+                  "upsertSettings": {
+                    "keys": {
+                      "value": "@split(item().PrimaryKeyColumn, ',')",
+                      "type": "Expression"
+                    }
+                  },
+                  "partitionOption": "None",
+                  "datasetSettings": {
+                    "type": "LakehouseTable",
+                    "typeProperties": {
+                      "schema": "synthea",
+                      "table": {
+                        "value": "@item().TargetRawTableName",
+                        "type": "Expression"
+                      }
+                    },
+                    "schema": [],
+                    "linkedService": {
+                      "name": "LH_Healthcare_Batch",
+                      "properties": {
+                        "type": "Lakehouse",
+                        "typeProperties": {
+                          "artifactId": "68990d0d-c0b9-8f15-4f4d-c47f5e04eb1f",
+                          "workspaceId": "00000000-0000-0000-0000-000000000000",
+                          "rootFolder": "Tables"
+                        },
+                        "annotations": []
+                      }
+                    },
+                    "annotations": []
+                  }
+                },
+                "translator": {
+                  "type": "TabularTranslator",
+                  "typeConversion": true,
+                  "typeConversionSettings": {
+                    "allowDataTruncation": true,
+                    "treatBooleanAsNumber": false
+                  }
+                },
+                "enableStaging": false
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Copy_SQLServer_To_Raw_Loop",
+              "description": "Dynamically extracts full or incremental records based on source metadata and the last successful watermark",
+              "dependsOn": [
+                {
+                  "activity": "Lookup_Current_Source_Watermark",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Script",
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "text": {
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    WatermarkFrom = '@{activity('Lookup_Last_Successful_Watermark').output.firstRow.LastWatermarkValue}',\n    WatermarkTo = '@{activity('Lookup_Current_Source_Watermark').output.firstRow.CurrentWatermarkValue}',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().RunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';",
+                      "type": "Expression"
+                    },
+                    "type": "NonQuery"
+                  }
+                ],
+                "scriptBlockExecutionTimeout": "02:00:00"
+              },
+              "linkedService": {
+                "name": "WH_Healthcare_Analytics",
+                "properties": {
+                  "type": "DataWarehouse",
+                  "typeProperties": {
+                    "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                    "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                    "workspaceId": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Log_SQLServer_Table_Success_Loop",
+              "description": "Records successful ingestion and updates the watermark boundaries for the current source table.",
+              "dependsOn": [
+                {
+                  "activity": "Copy_SQLServer_To_Raw_Loop",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Script",
+              "typeProperties": {
+                "scripts": [
+                  {
+                    "text": {
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = '@{activity('Copy_SQLServer_To_Raw_Loop').error.message}'\nWHERE\n    PipelineRunId = '@{pipeline().RunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';",
+                      "type": "Expression"
+                    },
+                    "type": "NonQuery"
+                  }
+                ],
+                "scriptBlockExecutionTimeout": "02:00:00"
+              },
+              "linkedService": {
+                "name": "WH_Healthcare_Analytics",
+                "properties": {
+                  "type": "DataWarehouse",
+                  "typeProperties": {
+                    "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                    "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                    "workspaceId": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Log_SQLServer_Table_Failure_Loop",
+              "description": "Logs SQL Server table ingestion failures for the current source configuration.",
+              "dependsOn": [
+                {
+                  "activity": "Copy_SQLServer_To_Raw_Loop",
+                  "dependencyConditions": [
+                    "Failed"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Lookup",
+              "typeProperties": {
+                "source": {
+                  "type": "DataWarehouseSource",
+                  "sqlReaderQuery": {
+                    "value": "SELECT\n    COALESCE(\n        (\n            SELECT TOP 1 WatermarkTo\n            FROM ctl.ExecutionLog\n            WHERE SourceConfigId = S.SourceConfigId\n              AND Stage = 'Raw'\n              AND Status = 'Passed'\n              AND WatermarkTo IS NOT NULL\n            ORDER BY EndTime DESC\n        ),\n        CAST(S.LastWatermarkValue AS VARCHAR(100))\n    ) AS LastWatermarkValue\nFROM ctl.SourceConfig S\nWHERE S.SourceConfigId = @{item().SourceConfigId};",
+                    "type": "Expression"
+                  },
+                  "partitionOption": "None",
+                  "queryTimeout": "02:00:00"
+                },
+                "datasetSettings": {
+                  "type": "DataWarehouseTable",
+                  "schema": [],
+                  "linkedService": {
+                    "name": "WH_Healthcare_Analytics",
+                    "properties": {
+                      "type": "DataWarehouse",
+                      "typeProperties": {
+                        "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+                        "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+                        "workspaceId": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "annotations": []
+                    }
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Lookup_Last_Successful_Watermark",
+              "description": "Retrieves the last successfully processed watermark from ctl.ExecutionLog, falling back to ctl.SourceConfig.",
+              "dependsOn": [
+                {
+                  "activity": "Log_SQLServer_Table_Start_Loop",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "Lookup",
+              "typeProperties": {
+                "source": {
+                  "type": "SqlServerSource",
+                  "sqlReaderQuery": {
+                    "value": "@if(\n    empty(item().WatermarkColumn),\n    'SELECT CAST(NULL AS VARCHAR(100)) AS CurrentWatermarkValue',\n    concat(\n        'SELECT CAST(MAX([', item().WatermarkColumn,\n        ']) AS VARCHAR(100)) AS CurrentWatermarkValue FROM [',\n        item().SourceSchemaOrFolder, '].[',\n        item().SourceObjectName, ']'\n    )\n)",
+                    "type": "Expression"
+                  },
+                  "partitionOption": "None",
+                  "queryTimeout": "02:00:00"
+                },
+                "datasetSettings": {
+                  "type": "SqlServerTable",
+                  "typeProperties": {
+                    "database": "HealthcareDB"
+                  },
+                  "schema": [],
+                  "externalReferences": {
+                    "connection": "c57b008e-6864-4c87-8642-d22ff329a353"
+                  },
+                  "annotations": []
+                }
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "Lookup_Current_Source_Watermark",
+              "description": "Retrieves the maximum watermark value from the current SQL Server source table.",
+              "dependsOn": [
+                {
+                  "activity": "Lookup_Last_Successful_Watermark",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "name": "ForEach_SQLServer_Source_Config",
+        "description": "Iterates through all active SQL Server source configurations for batch ingestion.",
+        "dependsOn": [
+          {
+            "activity": "Lookup_Source_Config",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      }
+    ],
+    "parameters": {
+      "PipelineRunId": {
+        "type": "string"
+      },
+      "SourceSystemId": {
+        "type": "string",
+        "defaultValue": "6169931489497579521"
+      },
+      "SourceConfigId": {
+        "type": "string",
+        "defaultValue": "ALL"
+      },
+      "LoadType": {
+        "type": "string",
+        "defaultValue": "ALL"
+      }
+    }
+  }
+}

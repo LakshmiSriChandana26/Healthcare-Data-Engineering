@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "DataPipeline",
+    "displayName": "pl_Healthcare_EDW_Load"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "f7075efc-db56-b9cd-4bdf-e0a1205b9bfa"
+  }
+}
