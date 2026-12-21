@@ -316,7 +316,7 @@ if process_source_config:
         missing_systems = (
             set(df_source_config_load["SourceSystemName"].dropna())
             - available_systems
-        )
+        )   
 
         if missing_systems:
             raise ValueError(
@@ -371,7 +371,7 @@ if process_edw_config:
     print("EDWConfig validation successful.")
 
 else:
-    df_edw_config_load = pd.DataFrame()
+    df_edw_config_load = pd.DataFrame() 
 
 
 print("\nMetadata preparation and validation completed.")

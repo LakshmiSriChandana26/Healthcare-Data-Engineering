@@ -7,10 +7,18 @@
           "scripts": [
             {
               "text": {
-                "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceObject,\n    TargetObject,\n    Status,\n    StartTime,\n    EndTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Pipeline',\n    'Master Pipeline',\n    'Healthcare Data Ingestion',\n    'Passed',\n    SYSUTCDATETIME(),\n    SYSUTCDATETIME()\n);",
+                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Succeeded',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = @PipelineRunId\n    AND Stage = 'Pipeline'\n    AND Status = 'Started';\n",
                 "type": "Expression"
               },
-              "type": "NonQuery"
+              "type": "NonQuery",
+              "parameters": [
+                {
+                  "name": "PipelineRunId",
+                  "type": "String",
+                  "value": "@pipeline().RunId",
+                  "direction": "Input"
+                }
+              ]
             }
           ],
           "scriptBlockExecutionTimeout": "02:00:00"
@@ -57,10 +65,27 @@
           "scripts": [
             {
               "text": {
-                "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceObject,\n    TargetObject,\n    Status,\n    ErrorMessage,\n    StartTime,\n    EndTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Pipeline',\n    'Master Pipeline',\n    'Healthcare Data Ingestion',\n    'Failed',\n    'One or more child pipelines failed.',\n    SYSUTCDATETIME(),\n    SYSUTCDATETIME()\n);",
+                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = CASE \n        WHEN LOWER(@ErrorMessage) LIKE '%cancel%' THEN 'Canceled'\n        ELSE 'Failed'\n    END,\n    ErrorMessage = CASE \n        WHEN LOWER(@ErrorMessage) LIKE '%cancel%' THEN 'Canceled by user'\n        ELSE LEFT(@ErrorMessage, 4000)\n    END,\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = @PipelineRunId\n    AND Status = 'Started'\n    AND (Stage = 'Pipeline' OR SourceObject LIKE '%SQLServer%');\n",
                 "type": "Expression"
               },
-              "type": "NonQuery"
+              "type": "NonQuery",
+              "parameters": [
+                {
+                  "name": "PipelineRunId",
+                  "type": "String",
+                  "value": "@pipeline().RunId",
+                  "direction": "Input"
+                },
+                {
+                  "name": "ErrorMessage",
+                  "type": "String",
+                  "value": {
+                    "value": "@if(empty(activity('Execute_SQLServer_Child').error.message), 'Canceled by user', activity('Execute_SQLServer_Child').error.message)\n",
+                    "type": "Expression"
+                  },
+                  "direction": "Input"
+                }
+              ]
             }
           ],
           "scriptBlockExecutionTimeout": "02:00:00"
@@ -101,10 +126,27 @@
           "scripts": [
             {
               "text": {
-                "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceObject,\n    TargetObject,\n    Status,\n    ErrorMessage,\n    StartTime,\n    EndTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Pipeline',\n    'Master Pipeline',\n    'Healthcare Data Ingestion',\n    'Failed',\n    'One or more child pipelines failed.',\n    SYSUTCDATETIME(),\n    SYSUTCDATETIME()\n);",
+                "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = CASE \n        WHEN LOWER(@ErrorMessage) LIKE '%cancel%' THEN 'Canceled'\n        ELSE 'Failed'\n    END,\n    ErrorMessage = CASE \n        WHEN LOWER(@ErrorMessage) LIKE '%cancel%' THEN 'Canceled by user'\n        ELSE LEFT(@ErrorMessage, 4000)\n    END,\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = @PipelineRunId\n    AND Status = 'Started'\n    AND (Stage = 'Pipeline' OR SourceObject LIKE '%SharePoint%');\n",
                 "type": "Expression"
               },
-              "type": "NonQuery"
+              "type": "NonQuery",
+              "parameters": [
+                {
+                  "name": "PipelineRunId",
+                  "type": "String",
+                  "value": "@pipeline().RunId",
+                  "direction": "Input"
+                },
+                {
+                  "name": "ErrorMessage",
+                  "type": "String",
+                  "value": {
+                    "value": "@if(empty(activity('Execute_SharePoint_Child').error.message), 'Canceled by user', activity('Execute_SharePoint_Child').error.message)\n",
+                    "type": "Expression"
+                  },
+                  "direction": "Input"
+                }
+              ]
             }
           ],
           "scriptBlockExecutionTimeout": "02:00:00"
@@ -156,8 +198,14 @@
                     "type": "Expression"
                   },
                   "SourceSystemId": "6169931489497579521",
-                  "SourceConfigId": "@pipeline().parameters.SourceConfigId",
-                  "LoadType": "@pipeline().parameters.LoadType"
+                  "SourceConfigId": {
+                    "value": "@pipeline().parameters.SourceConfigId",
+                    "type": "Expression"
+                  },
+                  "LoadType": {
+                    "value": "@pipeline().parameters.LoadType",
+                    "type": "Expression"
+                  }
                 },
                 "waitOnCompletion": true,
                 "workspaceId": "00000000-0000-0000-0000-000000000000",
@@ -182,7 +230,14 @@
           "ifFalseActivities": []
         },
         "name": "If_Execute_SQLServer",
-        "dependsOn": []
+        "dependsOn": [
+          {
+            "activity": "Log_Master_Pipeline",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
       },
       {
         "type": "IfCondition",
@@ -201,8 +256,14 @@
                     "type": "Expression"
                   },
                   "SourceSystemId": "3359685322018390017",
-                  "SourceConfigId": "@pipeline().parameters.SourceConfigId",
-                  "LoadType": "@pipeline().parameters.LoadType"
+                  "SourceConfigId": {
+                    "value": "@pipeline().parameters.SourceConfigId",
+                    "type": "Expression"
+                  },
+                  "LoadType": {
+                    "value": "@pipeline().parameters.LoadType",
+                    "type": "Expression"
+                  }
                 },
                 "waitOnCompletion": true,
                 "workspaceId": "00000000-0000-0000-0000-000000000000",
@@ -226,6 +287,57 @@
           "ifFalseActivities": []
         },
         "name": "If_Execute_SharePoint",
+        "dependsOn": [
+          {
+            "activity": "Log_Master_Pipeline",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Script",
+        "typeProperties": {
+          "scripts": [
+            {
+              "text": {
+                "value": "-- Clean up any abandoned 'Started' rows from a previous direct Master cancellation\nUPDATE ctl.ExecutionLog\nSET Status = 'Canceled',\n    ErrorMessage = 'Canceled by user (Master pipeline terminated)',\n    EndTime = SYSUTCDATETIME()\nWHERE Status = 'Started';\n\n-- Insert Master Pipeline 'Started' row\nINSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceObject,\n    TargetObject,\n    Status,\n    StartTime\n)\nVALUES\n(\n    @PipelineRunId,\n    'Pipeline',\n    'Master Pipeline',\n    'Healthcare Data Ingestion',\n    'Started',\n    SYSUTCDATETIME()\n);\n",
+                "type": "Expression"
+              },
+              "type": "NonQuery",
+              "parameters": [
+                {
+                  "name": "PipelineRunId ",
+                  "type": "String",
+                  "value": "@pipeline().RunId",
+                  "direction": "Input"
+                }
+              ]
+            }
+          ],
+          "scriptBlockExecutionTimeout": "02:00:00"
+        },
+        "linkedService": {
+          "name": "WH_Healthcare_Analytics",
+          "properties": {
+            "type": "DataWarehouse",
+            "typeProperties": {
+              "artifactId": "15b2a6c8-1bb4-bd06-4261-ff5dc4d35915",
+              "endpoint": "qqosmu6c3u3elczdsqitkjpfbm-z7o47mojyvnexij5sqd3h7em64.datawarehouse.fabric.microsoft.com",
+              "workspaceId": "00000000-0000-0000-0000-000000000000"
+            },
+            "annotations": []
+          }
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "Log_Master_Pipeline",
         "dependsOn": []
       }
     ],

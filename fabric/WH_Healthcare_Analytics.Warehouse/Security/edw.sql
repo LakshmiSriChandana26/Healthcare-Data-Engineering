@@ -1,4 +1,4 @@
-CREATE SCHEMA [fact]
+CREATE SCHEMA [edw]
     AUTHORIZATION [dbo];
 
 

@@ -163,12 +163,12 @@ print(f"Staging table: {STAGING_TABLE}")
 # Purpose: Read the current table's Change Tracking file
 # ------------------------------------------------------------
 
-# Build the dynamic staging folder
+# Define the dynamic staging folder
 parquet_folder = (
     f"file:/lakehouse/default/Files/ct_staging/{SourceTable}"
 )
 
-# Build the expected filename for this pipeline run
+# Checks the expected filename for this pipeline run
 expected_file = (
     f"CT_Changes_{SourceTable}_{PipelineRunId}.parquet"
 )

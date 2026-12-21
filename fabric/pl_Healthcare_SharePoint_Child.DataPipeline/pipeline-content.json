@@ -58,10 +58,18 @@
                 "scripts": [
                   {
                     "text": {
-                      "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId, Stage, SourceConfigId,\n    SourceObject, TargetObject, Status, StartTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Raw',\n    @{item().SourceConfigId},\n    '@{item().SourceObjectName}',\n    '@{item().TargetRawFolder}.@{item().TargetRawTableName}',\n    'Started',\n    SYSUTCDATETIME()\n);",
+                      "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId, Stage, SourceConfigId,\n    SourceObject, TargetObject, Status, StartTime\n)\nVALUES\n(\n    @PipelineRunId,\n    'Raw',\n    @{item().SourceConfigId},\n    '@{item().SourceObjectName}',\n    '@{item().TargetRawFolder}.@{item().TargetRawTableName}',\n    'Started',\n    SYSUTCDATETIME()\n);\n",
                       "type": "Expression"
                     },
-                    "type": "NonQuery"
+                    "type": "NonQuery",
+                    "parameters": [
+                      {
+                        "name": "PipelineRunId",
+                        "type": "String",
+                        "value": "@if(or(empty(pipeline().parameters.PipelineRunId), equals(pipeline().parameters.PipelineRunId, 'Value')), pipeline().RunId, pipeline().parameters.PipelineRunId)",
+                        "direction": "Input"
+                      }
+                    ]
                   }
                 ],
                 "scriptBlockExecutionTimeout": "02:00:00"
@@ -190,10 +198,18 @@
                 "scripts": [
                   {
                     "text": {
-                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().RunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';",
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = @PipelineRunId\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';\n",
                       "type": "Expression"
                     },
-                    "type": "NonQuery"
+                    "type": "NonQuery",
+                    "parameters": [
+                      {
+                        "name": "PipelineRunId",
+                        "type": "String",
+                        "value": "@if(or(empty(pipeline().parameters.PipelineRunId), equals(pipeline().parameters.PipelineRunId, 'Value')), pipeline().RunId, pipeline().parameters.PipelineRunId)",
+                        "direction": "Input"
+                      }
+                    ]
                   }
                 ],
                 "scriptBlockExecutionTimeout": "02:00:00"
@@ -234,10 +250,24 @@
                 "scripts": [
                   {
                     "text": {
-                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = '@{activity('Copy_SharePoint_To_Raw_Loop').error.message}'\nWHERE\n    PipelineRunId = '@{pipeline().RunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';",
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = CASE \n                WHEN LOWER(@ErrorMessage) LIKE '%cancel%' THEN 'Canceled'\n                ELSE 'Failed'\n             END,\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = CASE \n                      WHEN LOWER(@ErrorMessage) LIKE '%cancel%' THEN 'Canceled by user'\n                      ELSE LEFT(@ErrorMessage, 4000)\n                   END\nWHERE\n    PipelineRunId = @PipelineRunId\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';\n",
                       "type": "Expression"
                     },
-                    "type": "NonQuery"
+                    "type": "NonQuery",
+                    "parameters": [
+                      {
+                        "name": "PipelineRunId",
+                        "type": "String",
+                        "value": "@if(or(empty(pipeline().parameters.PipelineRunId), equals(pipeline().parameters.PipelineRunId, 'Value')), pipeline().RunId, pipeline().parameters.PipelineRunId)",
+                        "direction": "Input"
+                      },
+                      {
+                        "name": "ErrorMessage",
+                        "type": "String",
+                        "value": "@coalesce(activity('Copy_SharePoint_To_Raw_Loop')?.error?.message, 'SharePoint file copy failed.')",
+                        "direction": "Input"
+                      }
+                    ]
                   }
                 ],
                 "scriptBlockExecutionTimeout": "02:00:00"

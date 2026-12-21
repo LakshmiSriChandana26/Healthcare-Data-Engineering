@@ -58,10 +58,21 @@
                 "scripts": [
                   {
                     "text": {
-                      "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceConfigId,\n    SourceObject,\n    TargetObject,\n    Status,\n    StartTime\n)\nVALUES\n(\n    '@{pipeline().RunId}',\n    'Raw',\n    @{item().SourceConfigId},\n    '@{item().SourceSchemaOrFolder}.@{item().SourceObjectName}',\n    '@{item().TargetRawFolder}.@{item().TargetRawTableName}',\n    'Started',\n    SYSUTCDATETIME()\n);",
+                      "value": "INSERT INTO ctl.ExecutionLog\n(\n    PipelineRunId,\n    Stage,\n    SourceConfigId,\n    SourceObject,\n    TargetObject,\n    Status,\n    StartTime\n)\nVALUES\n(\n    @PipelineRunId,\n    'Raw',\n    @{item().SourceConfigId},\n    '@{item().SourceSchemaOrFolder}.@{item().SourceObjectName}',\n    '@{item().TargetRawFolder}.@{item().TargetRawTableName}',\n    'Started',\n    SYSUTCDATETIME()\n);",
                       "type": "Expression"
                     },
-                    "type": "NonQuery"
+                    "type": "NonQuery",
+                    "parameters": [
+                      {
+                        "name": "PipelineRunId",
+                        "type": "String",
+                        "value": {
+                          "value": "@if(or(empty(pipeline().parameters.PipelineRunId), equals(pipeline().parameters.PipelineRunId, 'Value')), pipeline().RunId, pipeline().parameters.PipelineRunId)",
+                          "type": "Expression"
+                        },
+                        "direction": "Input"
+                      }
+                    ]
                   }
                 ],
                 "scriptBlockExecutionTimeout": "02:00:00"
@@ -95,10 +106,21 @@
                 "scripts": [
                   {
                     "text": {
-                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    WatermarkFrom = '@{activity('Lookup_Last_Successful_Watermark').output.firstRow.LastWatermarkValue}',\n    WatermarkTo = '@{activity('Lookup_Current_Source_Watermark').output.firstRow.CurrentWatermarkValue}',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = '@{pipeline().RunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';",
+                      "value": "\nUPDATE ctl.ExecutionLog\nSET\n    Status = 'Passed',\n    WatermarkFrom = '@{activity('Lookup_Last_Successful_Watermark').output.firstRow.LastWatermarkValue}',\n    WatermarkTo = '@{activity('Lookup_Current_Source_Watermark').output.firstRow.CurrentWatermarkValue}',\n    EndTime = SYSUTCDATETIME()\nWHERE\n    PipelineRunId = @PipelineRunId\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';\n",
                       "type": "Expression"
                     },
-                    "type": "NonQuery"
+                    "type": "NonQuery",
+                    "parameters": [
+                      {
+                        "name": "PipelineRunId",
+                        "type": "String",
+                        "value": {
+                          "value": "@if(or(empty(pipeline().parameters.PipelineRunId), equals(pipeline().parameters.PipelineRunId, 'Value')), pipeline().RunId, pipeline().parameters.PipelineRunId)",
+                          "type": "Expression"
+                        },
+                        "direction": "Input"
+                      }
+                    ]
                   }
                 ],
                 "scriptBlockExecutionTimeout": "02:00:00"
@@ -139,10 +161,30 @@
                 "scripts": [
                   {
                     "text": {
-                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = 'Failed',\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = '@{activity('If_ChangeTracking_Enabled').error.message}'\nWHERE\n    PipelineRunId = '@{pipeline().parameters.PipelineRunId}'\n    AND Stage = 'Raw'\n    AND SourceConfigId = @{item().SourceConfigId}\n    AND Status = 'Started';",
+                      "value": "UPDATE ctl.ExecutionLog\nSET\n    Status = CASE \n                WHEN LOWER(@ErrorMessage) LIKE '%cancel%' THEN 'Canceled'\n                ELSE 'Failed'\n             END,\n    EndTime = SYSUTCDATETIME(),\n    ErrorMessage = CASE \n                      WHEN LOWER(@ErrorMessage) LIKE '%cancel%' THEN 'Canceled by user'\n                      ELSE LEFT(@ErrorMessage, 4000)\n                   END\nWHERE\n    PipelineRunId = @PipelineRunId\n    AND Stage = 'Raw'\n    AND SourceConfigId = CAST(@SourceConfigId AS BIGINT)\n    AND Status = 'Started';\n",
                       "type": "Expression"
                     },
-                    "type": "NonQuery"
+                    "type": "NonQuery",
+                    "parameters": [
+                      {
+                        "name": "PipelineRunId",
+                        "type": "String",
+                        "value": {
+                          "value": "@if(or(empty(pipeline().parameters.PipelineRunId), equals(pipeline().parameters.PipelineRunId, 'Value')), pipeline().RunId, pipeline().parameters.PipelineRunId)",
+                          "type": "Expression"
+                        },
+                        "direction": "Input"
+                      },
+                      {
+                        "name": "ErrorMessage",
+                        "type": "String",
+                        "value": {
+                          "value": "@coalesce(activity('Lookup_Last_Successful_Watermark')?.error?.message, activity('Lookup_Current_Source_Watermark')?.error?.message, activity('If_ChangeTracking_Enabled')?.error?.message, 'Table ingestion failed.')",
+                          "type": "Expression"
+                        },
+                        "direction": "Input"
+                      }
+                    ]
                   }
                 ],
                 "scriptBlockExecutionTimeout": "02:00:00"
@@ -314,6 +356,7 @@
                       "secureOutput": false
                     },
                     "name": "Lookup_Last_ChangeTracking_Version",
+                    "description": "Gets previous CT version",
                     "dependsOn": []
                   },
                   {
@@ -346,7 +389,7 @@
                           "enableVertiParquet": true
                         },
                         "storeSettings": {
-                          "type": "LakehouseWriteSettings"
+                          "type": "AzureBlobStorageWriteSettings"
                         },
                         "datasetSettings": {
                           "type": "Parquet",
@@ -398,6 +441,7 @@
                       "secureOutput": false
                     },
                     "name": "Copy_ChangeTracking_To_Staging",
+                    "description": "Copies CT changes to Parquet",
                     "dependsOn": [
                       {
                         "activity": "Lookup_Current_ChangeTracking_Version",
@@ -486,6 +530,7 @@
                       "secureOutput": false
                     },
                     "name": "NB_Process_ChangeTracking",
+                    "description": "Applies inserts, updates and deletes to Lakehouse",
                     "dependsOn": [
                       {
                         "activity": "Copy_ChangeTracking_To_Staging",
@@ -570,6 +615,7 @@
                       "secureOutput": false
                     },
                     "name": "Lookup_Current_ChangeTracking_Version",
+                    "description": "Gets current CT version",
                     "dependsOn": [
                       {
                         "activity": "Lookup_Last_ChangeTracking_Version",
@@ -662,7 +708,7 @@
                       "secureOutput": false
                     },
                     "name": "Copy_SQLServer_To_Raw_Loop",
-                    "description": "Dynamically extracts full or incremental records based on source metadata and the last successful watermark",
+                    "description": "Dynamically extracts full records based on source metadata and the last successful watermark",
                     "dependsOn": []
                   }
                 ]
