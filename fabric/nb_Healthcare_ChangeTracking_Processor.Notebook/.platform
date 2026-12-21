@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "nb_Healthcare_ChangeTracking_Processor"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "6cf1b662-4bd7-b0e2-4269-7bde26f2c4f1"
+  }
+}

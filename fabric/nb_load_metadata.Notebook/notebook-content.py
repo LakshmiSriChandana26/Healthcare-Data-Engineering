@@ -31,33 +31,21 @@
 
 # CELL ********************
 
+# ============================================================
+# CELL 1: INITIALIZE NOTEBOOK
+# Purpose: Import libraries and define metadata file location
+# ============================================================
 
-# ============================================================
-# CELL 1: IMPORT LIBRARIES AND INITIALIZE CONFIGURATION
-# Purpose:
-#   Import the required libraries and define the source paths
-#   and target Warehouse details.
-# ============================================================
-import com.microsoft.spark.fabric
 import os
 import pandas as pd
+import com.microsoft.spark.fabric
+from com.microsoft.spark.fabric.Constants import Constants
 from datetime import datetime, timezone
 
-# Warehouse configuration
-WAREHOUSE_NAME = "WH_HEALTHCARE_ANALYSIS"
-
-# Lakehouse Excel configuration
 EXCEL_PATH = "/lakehouse/default/Files/Config/Fabric_Metadata_Config.xlsx"
 
-# Metadata tables
-SOURCE_SYSTEM_TABLE = "ctl.SourceSystemConfig"
-SOURCE_CONFIG_TABLE = "ctl.SourceConfig"
-EDW_CONFIG_TABLE = "ctl.EDWConfig"
-
 print("Notebook initialization completed.")
-print("Warehouse:", WAREHOUSE_NAME)
 print("Excel path:", EXCEL_PATH)
-
 
 # METADATA ********************
 
@@ -68,10 +56,10 @@ print("Excel path:", EXCEL_PATH)
 
 # PARAMETERS CELL ********************
 
-# ------------------------------------------------------------
-# CELL 2: PIPELINE PARAMETERS
-# Purpose: Receive the selected metadata worksheet from pipeline
-# ------------------------------------------------------------
+# ============================================================
+# CELL 2: PIPELINE PARAMETER
+# Purpose: Identify which metadata worksheet to synchronize
+# ============================================================
 
 p_ConfigSheetName = "1"
 
@@ -86,70 +74,48 @@ print("Selected metadata worksheet:", p_ConfigSheetName)
 
 # CELL ********************
 
-
 # ============================================================
-# SET METADATA FILE PATH
+# CELL 3: READ METADATA WORKBOOK
+# Purpose: Load all three metadata worksheets
 # ============================================================
-
-EXCEL_PATH = "/lakehouse/default/Files/Config/Fabric_Metadata_Config.xlsx"
 
 if not os.path.exists(EXCEL_PATH):
     raise FileNotFoundError(f"File not found: {EXCEL_PATH}")
 
-print("Metadata workbook found successfully.")
-print("File size:", round(os.path.getsize(EXCEL_PATH) / 1024, 2), "KB")
-
-
-# METADATA ********************
-
-# META {
-# META   "language": "python",
-# META   "language_group": "synapse_pyspark"
-# META }
-
-# CELL ********************
-
-
-# ============================================================
-# READ ALL METADATA WORKSHEETS
-# ============================================================
-
-import pandas as pd
-
 excel_file = pd.ExcelFile(EXCEL_PATH)
 
-metadata = {}
+required_sheets = [
+    "SourceSystemConfig",
+    "SourceConfig",
+    "EDWConfig"
+]
 
-for sheet_name in excel_file.sheet_names:
+missing_sheets = [
+    sheet for sheet in required_sheets
+    if sheet not in excel_file.sheet_names
+]
 
-    metadata[sheet_name] = pd.read_excel(
-        excel_file,
-        sheet_name=sheet_name
-    )
+if missing_sheets:
+    raise ValueError(f"Missing Excel worksheets: {missing_sheets}")
 
-    print(f"{sheet_name}: {len(metadata[sheet_name])} records")
+df_source_system = pd.read_excel(
+    excel_file, sheet_name="SourceSystemConfig"
+)
 
-# Assign DataFrames for subsequent processing
-df_source_system = metadata["SourceSystemConfig"]
-df_source_config = metadata["SourceConfig"]
-df_edw_config = metadata["EDWConfig"]
+df_source_config = pd.read_excel(
+    excel_file, sheet_name="SourceConfig"
+)
+print("SourceConfig Excel columns:")
+print(df_source_config.columns.tolist())
 
-print("\nAll metadata worksheets loaded successfully.")
-# ------------------------------------------------------------
-# VERIFY EXCEL WORKSHEET DATA
-# Purpose: Check whether the updated EDWConfig data is loaded
-# ------------------------------------------------------------
+df_edw_config = pd.read_excel(
+    excel_file, sheet_name="EDWConfig"
+)
 
-print("SourceSystemConfig shape:", df_source_system.shape)
-print("SourceConfig shape:", df_source_config.shape)
-print("EDWConfig shape:", df_edw_config.shape)
-
-print("\nEDWConfig columns:")
-print(df_edw_config.columns.tolist())
-
-print("\nEDWConfig data:")
-display(df_edw_config)
-
+print("Metadata workbook loaded successfully.")
+print("Source systems:", len(df_source_system))
+print("Source configurations:", len(df_source_config))
+print("EDW configurations:", len(df_edw_config))
 
 # METADATA ********************
 
@@ -160,16 +126,13 @@ display(df_edw_config)
 
 # CELL ********************
 
+# ============================================================
+# CELL 4: SELECT METADATA WORKSHEETS
+# Purpose: Determine which worksheets need synchronization
+# ============================================================
 
-# ------------------------------------------------------------
-# CELL: SELECT METADATA WORKSHEETS
-# Purpose: Determine which metadata worksheets to synchronize
-# ------------------------------------------------------------
-
-# Clean the pipeline parameter
 selected_sheet = str(p_ConfigSheetName).strip()
 
-# Validate the parameter
 valid_sheets = [
     "1",
     "SourceSystemConfig",
@@ -179,11 +142,9 @@ valid_sheets = [
 
 if selected_sheet not in valid_sheets:
     raise ValueError(
-        f"Invalid metadata worksheet: {selected_sheet}. "
-        f"Allowed values: {valid_sheets}"
+        f"Invalid worksheet selection: {selected_sheet}"
     )
 
-# Determine which worksheets should be processed
 process_all = selected_sheet == "1"
 
 process_source_system = (
@@ -198,43 +159,10 @@ process_edw_config = (
     process_all or selected_sheet == "EDWConfig"
 )
 
-print("Selected metadata option:", selected_sheet)
-print("Process SourceSystemConfig:", process_source_system)
-print("Process SourceConfig:", process_source_config)
-print("Process EDWConfig:", process_edw_config)
-
-
-# METADATA ********************
-
-# META {
-# META   "language": "python",
-# META   "language_group": "synapse_pyspark"
-# META }
-
-# CELL ********************
-
-
-# ------------------------------------------------------------
-# CELL 6: READ EXISTING SOURCESYSTEMCONFIG FROM WAREHOUSE
-# Purpose: Read existing source system records when required
-# ------------------------------------------------------------
-
-df_existing_systems = pd.DataFrame()
-
-if process_source_system or process_source_config:
-
-    df_existing_systems = spark.read.synapsesql(
-        "WH_Healthcare_Analytics.ctl.SourceSystemConfig"
-    )
-
-    print("Warehouse connection successful.")
-    print("Existing records:", df_existing_systems.count())
-
-    display(df_existing_systems)
-
-else:
-    print("SourceSystemConfig Warehouse read skipped.")
-
+print("Selected:", selected_sheet)
+print("SourceSystemConfig:", process_source_system)
+print("SourceConfig:", process_source_config)
+print("EDWConfig:", process_edw_config)
 
 # METADATA ********************
 
@@ -245,100 +173,212 @@ else:
 
 # CELL ********************
 
+# ============================================================
+# CELL 5: PREPARE AND VALIDATE METADATA
+# Purpose: Clean and validate selected Excel worksheets
+# ============================================================
 
-# ------------------------------------------------------------
-# CELL 7: READ EXISTING SOURCECONFIG AND COMPARE COLUMNS
-# Purpose: Read and compare metadata structures when selected
-# ------------------------------------------------------------
+def prepare_metadata(df, required_columns, text_columns, sheet_name):
 
-df_existing_source_config = pd.DataFrame()
+    df = df.copy()
 
-# Read SourceConfig from Warehouse only when required
-if process_source_config:
+    # Check required Excel columns exist
+    missing_columns = [
+        column for column in required_columns
+        if column not in df.columns
+    ]
 
-    df_existing_source_config = spark.read.synapsesql(
-        "WH_Healthcare_Analytics.ctl.SourceConfig"
-    )
-
-    print("SourceConfig Warehouse records:", df_existing_source_config.count())
-
-# Compare SourceSystemConfig columns
-if process_source_system:
-
-    print("\nSourceSystemConfig - Warehouse:")
-    print(df_existing_systems.columns)
-
-    print("SourceSystemConfig - Excel:")
-    print(df_source_system.columns.tolist())
-
-# Compare SourceConfig columns
-if process_source_config:
-
-    print("\nSourceConfig - Warehouse:")
-    print(df_existing_source_config.columns)
-
-    print("SourceConfig - Excel:")
-    print(df_source_config.columns.tolist())
-
-# Display EDWConfig Excel columns when selected
-if process_edw_config:
-
-    print("\nEDWConfig - Excel:")
-    print(df_edw_config.columns.tolist())
-
-
-# METADATA ********************
-
-# META {
-# META   "language": "python",
-# META   "language_group": "synapse_pyspark"
-# META }
-
-# CELL ********************
-
-
-# ------------------------------------------------------------
-# PREPARE AND VALIDATE SOURCESYSTEMCONFIG
-# Purpose: Process this worksheet only when selected
-# ------------------------------------------------------------
-
-if process_source_system:
-
-    df_source_system_load = df_source_system[
-        ["SourceSystemName", "SourceType", "ConnectionName"]
-    ].copy()
-
-    # Remove unwanted spaces and normalize values
-    for column in df_source_system_load.columns:
-        df_source_system_load[column] = (
-            df_source_system_load[column]
-            .astype("string")
-            .str.strip()
+    if missing_columns:
+        raise ValueError(
+            f"{sheet_name} missing columns: {missing_columns}"
         )
 
-    df_source_system_load = df_source_system_load.replace(
-        {"": None, "nan": None}
+    # Replace Excel empty cells with None
+    df = df.astype(object).where(pd.notna(df), None)
+
+    # Remove unwanted spaces
+    for column in text_columns:
+        if column in df.columns:
+            df[column] = df[column].apply(
+                lambda value:
+                    value.strip() if isinstance(value, str) else value
+            )
+
+            df[column] = df[column].replace("", None)
+
+    # Validate mandatory values
+    for column in required_columns:
+        if df[column].isna().any():
+            raise ValueError(
+                f"{sheet_name}: Missing values found in {column}"
+            )
+
+    return df
+
+
+# ------------------------------------------------------------
+# SOURCE SYSTEM CONFIGURATION
+# ------------------------------------------------------------
+
+if process_source_system:
+
+    df_source_system_load = prepare_metadata(
+        df_source_system,
+        required_columns=[
+            "SourceSystemName",
+            "SourceType"
+        ],
+        text_columns=[
+            "SourceSystemName",
+            "SourceType",
+            "ConnectionName"
+        ],
+        sheet_name="SourceSystemConfig"
     )
 
-    # Validate mandatory columns
-    required_columns = ["SourceSystemName", "SourceType"]
-
-    for column in required_columns:
-        if df_source_system_load[column].isna().any():
-            raise ValueError(f"Missing values found in {column}")
-
-    # Validate duplicate source system names
     if df_source_system_load["SourceSystemName"].duplicated().any():
-        raise ValueError("Duplicate SourceSystemName values found in Excel.")
+        raise ValueError("Duplicate SourceSystemName values found.")
 
     print("SourceSystemConfig validation successful.")
-    display(df_source_system_load)
 
 else:
     df_source_system_load = pd.DataFrame()
 
-    print("SourceSystemConfig skipped.")
 
+# ------------------------------------------------------------
+# SOURCE CONFIGURATION
+# ------------------------------------------------------------
+
+if process_source_config:
+
+    df_source_config_load = prepare_metadata(
+        df_source_config,
+        required_columns=[
+            "SourceSystemName",
+            "SourceObjectName",
+            "LoadType",
+            "TargetLakehouse",
+            "TargetRawTableName",
+            "BatchGroup",
+            "IsActive"
+        ],
+        text_columns=[
+            "SourceSystemName",
+            "SourceSchemaOrFolder",
+            "SourceObjectName",
+            "FileSheetOrDelimiter",
+            "LoadType",
+            "WatermarkColumn",
+            "WatermarkType",
+            "InitialWatermarkValue",
+            "TargetLakehouse",
+            "TargetRawFolder",
+            "TargetRawTableName",
+            "BatchGroup",
+            "PrimaryKeyColumn"
+        ],
+        sheet_name="SourceConfig"
+    )
+
+    duplicate_check = df_source_config_load.duplicated(
+        subset=[
+            "SourceSystemName",
+            "SourceSchemaOrFolder",
+            "SourceObjectName"
+        ]
+    )
+
+    if duplicate_check.any():
+        raise ValueError("Duplicate SourceConfig records found.")
+
+    print("SourceConfig validation successful.")
+
+
+    # Validate that every source system exists in the selected
+    # SourceSystemConfig worksheet or already exists in Warehouse.
+    if not process_source_system:
+
+        existing_system_names = None
+
+        # This validation is performed by the Warehouse SQL
+        # synchronization through the SourceSystemId lookup.
+        print(
+            "SourceSystemConfig synchronization not selected; "
+            "existing source systems will be used."
+        )
+
+    else:
+
+        available_systems = set(
+            df_source_system_load["SourceSystemName"].dropna()
+        )
+
+        missing_systems = (
+            set(df_source_config_load["SourceSystemName"].dropna())
+            - available_systems
+        )   
+
+        if missing_systems:
+            raise ValueError(
+                f"SourceConfig references unknown source systems: "
+                f"{missing_systems}"
+            )
+
+else:
+    df_source_config_load = pd.DataFrame()
+
+
+# ------------------------------------------------------------
+# EDW CONFIGURATION
+# ------------------------------------------------------------
+
+if process_edw_config:
+
+    df_edw_config_load = prepare_metadata(
+        df_edw_config,
+        required_columns=[
+            "EntityType",
+            "ExecutionOrder",
+            "SourceLakehouse",
+            "TargetWarehouse",
+            "TargetSchema",
+            "TargetEDWTableName",
+            "BatchGroup",
+            "IsActive"
+        ],
+        text_columns=[
+            "EntityType",
+            "SourceLakehouse",
+            "TargetWarehouse",
+            "TargetSchema",
+            "TargetEDWTableName",
+            "BatchGroup"
+        ],
+        sheet_name="EDWConfig"
+    )
+
+    duplicate_check = df_edw_config_load.duplicated(
+        subset=[
+            "TargetWarehouse",
+            "TargetSchema",
+            "TargetEDWTableName"
+        ]
+    )
+
+    if duplicate_check.any():
+        raise ValueError("Duplicate EDWConfig records found.")
+
+    print("EDWConfig validation successful.")
+
+else:
+    df_edw_config_load = pd.DataFrame() 
+
+
+print("\nMetadata preparation and validation completed.")
+
+print("Source systems:", len(df_source_system_load))
+print("Source configurations:", len(df_source_config_load))
+print("EDW configurations:", len(df_edw_config_load))
 
 # METADATA ********************
 
@@ -349,24 +389,131 @@ else:
 
 # CELL ********************
 
+# ============================================================
+# CELL 6: LOAD METADATA INTO WAREHOUSE STAGING TABLES
+# Purpose: Load validated metadata into staging tables
+# ============================================================
+
+from pyspark.sql.types import (
+    StructType, StructField, StringType,
+    IntegerType, BooleanType
+)
+
+WAREHOUSE_NAME = "WH_Healthcare_Analytics"
+
+
+# Convert empty values to None
+def clean_value(value):
+
+    if value is None or pd.isna(value):
+        return None
+
+    if isinstance(value, str):
+        value = value.strip()
+        return value if value else None
+
+    return value
+
+
+# Convert Excel values to Boolean
+def to_boolean(value):
+
+    if value is None:
+        return None
+
+    if isinstance(value, bool):
+        return value
+
+    if str(value).strip().lower() in ["true", "1", "yes"]:
+        return True
+
+    if str(value).strip().lower() in ["false", "0", "no"]:
+        return False
+
+    raise ValueError(f"Invalid IsActive value: {value}")
+
+
+# Load a Pandas DataFrame into a Warehouse staging table
+def load_staging_table(
+    pandas_df,
+    columns,
+    schema,
+    table_name,
+    boolean_columns=None,
+    integer_columns=None
+):
+
+    boolean_columns = boolean_columns or []
+    integer_columns = integer_columns or []
+
+    rows = []
+
+    for _, record in pandas_df[columns].iterrows():
+
+        row = []
+
+        for column in columns:
+
+            value = clean_value(record[column])
+
+            if column in boolean_columns:
+                value = to_boolean(value)
+
+            elif column in integer_columns:
+                value = int(value) if value is not None else None
+
+            row.append(value)
+
+        rows.append(tuple(row))
+
+    spark_df = spark.createDataFrame(rows, schema=schema)
+
+    (
+       spark_df.write.mode("overwrite").option(
+        "overwriteSchema", "true"
+        ).synapsesql(
+        f"{WAREHOUSE_NAME}.ctl.{table_name}"
+    )
+    )
+
+    print(
+        f"{table_name}: {spark_df.count()} records loaded successfully."
+    )
+
 
 # ------------------------------------------------------------
-# PREPARE AND VALIDATE SOURCECONFIG
-# Purpose: Process this worksheet only when selected
+# SOURCE SYSTEM CONFIGURATION
+# ------------------------------------------------------------
+
+if process_source_system:
+
+    columns = [
+        "SourceSystemName",
+        "SourceType",
+        "ConnectionName"
+    ]
+
+    schema = StructType([
+        StructField("SourceSystemName", StringType(), True),
+        StructField("SourceType", StringType(), True),
+        StructField("ConnectionName", StringType(), True)
+    ])
+
+    load_staging_table(
+        df_source_system_load,
+        columns,
+        schema,
+        "Stg_SourceSystemConfig"
+    )
+
+
+# ------------------------------------------------------------
+# SOURCE CONFIGURATION
 # ------------------------------------------------------------
 
 if process_source_config:
 
-    # Copy the SourceConfig worksheet
-    df_source_config_load = df_source_config.copy()
-
-    # Replace empty values with None
-    df_source_config_load = df_source_config_load.astype(object).where(
-        pd.notna(df_source_config_load), None
-    )
-
-    # Remove unwanted spaces from text columns
-    text_columns = [
+    columns = [
         "SourceSystemName",
         "SourceSchemaOrFolder",
         "SourceObjectName",
@@ -378,183 +525,44 @@ if process_source_config:
         "TargetLakehouse",
         "TargetRawFolder",
         "TargetRawTableName",
-        "BatchGroup"
-    ]
-
-    for column in text_columns:
-        df_source_config_load[column] = (
-            df_source_config_load[column]
-            .apply(lambda x: x.strip() if isinstance(x, str) else x)
-        )
-
-    # Validate mandatory columns
-    required_columns = [
-        "SourceSystemName",
-        "SourceObjectName",
-        "LoadType",
-        "TargetLakehouse",
-        "TargetRawTableName",
         "BatchGroup",
-        "IsActive"
+        "IsActive",
+        "PrimaryKeyColumn"
     ]
 
-    for column in required_columns:
-        if df_source_config_load[column].isna().any():
-            raise ValueError(f"Missing values found in {column}")
+    schema = StructType([
+        StructField("SourceSystemName", StringType(), True),
+        StructField("SourceSchemaOrFolder", StringType(), True),
+        StructField("SourceObjectName", StringType(), True),
+        StructField("FileSheetOrDelimiter", StringType(), True),
+        StructField("LoadType", StringType(), True),
+        StructField("WatermarkColumn", StringType(), True),
+        StructField("WatermarkType", StringType(), True),
+        StructField("InitialWatermarkValue", StringType(), True),
+        StructField("TargetLakehouse", StringType(), True),
+        StructField("TargetRawFolder", StringType(), True),
+        StructField("TargetRawTableName", StringType(), True),
+        StructField("BatchGroup", StringType(), True),
+        StructField("IsActive", BooleanType(), True),
+        StructField("PrimaryKeyColumn", StringType(), True)
+    ])
 
-    # Validate duplicate source configuration records
-    duplicate_check = df_source_config_load.duplicated(
-        subset=[
-            "SourceSystemName",
-            "SourceSchemaOrFolder",
-            "SourceObjectName"
-        ]
+    load_staging_table(
+        df_source_config_load,
+        columns,
+        schema,
+        "Stg_SourceConfig",
+        boolean_columns=["IsActive"]
     )
 
-    if duplicate_check.any():
-        raise ValueError("Duplicate source configuration records found.")
-
-    print("SourceConfig validation successful.")
-    print("Total source objects:", len(df_source_config_load))
-    display(df_source_config_load)
-
-else:
-
-    df_source_config_load = pd.DataFrame()
-    print("SourceConfig skipped.")
-
-
-# METADATA ********************
-
-# META {
-# META   "language": "python",
-# META   "language_group": "synapse_pyspark"
-# META }
-
-# CELL ********************
 
 # ------------------------------------------------------------
-# PREPARE AND VALIDATE EDWCONFIG
-# Purpose: Validate EDW metadata before Warehouse synchronization
+# EDW CONFIGURATION
 # ------------------------------------------------------------
 
 if process_edw_config:
 
-    df_edw_config_load = df_edw_config.copy()
-
-    df_edw_config_load = df_edw_config_load.astype(object).where(
-        pd.notna(df_edw_config_load), None
-    )
-
-    text_columns = [
-        "EntityType", "SourceLakehouse", "TargetWarehouse",
-        "TargetSchema", "TargetEDWTableName", "BatchGroup"
-    ]
-
-    for column in text_columns:
-        df_edw_config_load[column] = (
-            df_edw_config_load[column]
-            .apply(lambda x: x.strip() if isinstance(x, str) else x)
-        )
-
-    required_columns = [
-        "EntityType", "ExecutionOrder", "SourceLakehouse",
-        "TargetWarehouse", "TargetSchema",
-        "TargetEDWTableName", "BatchGroup", "IsActive"
-    ]
-
-    for column in required_columns:
-        if df_edw_config_load[column].isna().any():
-            raise ValueError(f"Missing values found in {column}")
-
-    duplicate_check = df_edw_config_load.duplicated(
-        subset=["TargetWarehouse", "TargetSchema", "TargetEDWTableName"]
-    )
-
-    if duplicate_check.any():
-        raise ValueError("Duplicate EDW configuration records found.")
-
-    print("EDWConfig validation successful.")
-    print("Total EDW configurations:", len(df_edw_config_load))
-
-    display(df_edw_config_load)
-
-else:
-    df_edw_config_load = pd.DataFrame()
-    print("EDWConfig skipped.")
-
-# METADATA ********************
-
-# META {
-# META   "language": "python",
-# META   "language_group": "synapse_pyspark"
-# META }
-
-# CELL ********************
-
-
-# ------------------------------------------------------------
-# RETRIEVE SOURCE SYSTEM IDS
-# Purpose: Retrieve existing SourceSystemId values for SourceConfig mapping
-# ------------------------------------------------------------
-
-if process_source_config:
-
-    display(
-        df_existing_systems.select(
-            "SourceSystemId",
-            "SourceSystemName",
-            "SourceType"
-        )
-    )
-
-else:
-    print("SourceSystemId retrieval skipped because SourceConfig is not selected.")
-
-
-# METADATA ********************
-
-# META {
-# META   "language": "python",
-# META   "language_group": "synapse_pyspark"
-# META }
-
-# CELL ********************
-
-
-# ------------------------------------------------------------
-# PREPARE AND VALIDATE EDWCONFIG
-# Purpose: Process EDW table configuration only when selected
-# ------------------------------------------------------------
-
-if process_edw_config:
-
-    # Copy the EDWConfig worksheet
-    df_edw_config_load = df_edw_config.copy()
-
-    # Replace empty values with None
-    df_edw_config_load = df_edw_config_load.astype(object).where(
-        pd.notna(df_edw_config_load), None
-    )
-
-    # Remove unwanted spaces from text columns
-    text_columns = [
-        "EntityType",
-        "SourceLakehouse",
-        "TargetWarehouse",
-        "TargetSchema",
-        "TargetEDWTableName",
-        "BatchGroup"
-    ]
-
-    for column in text_columns:
-        df_edw_config_load[column] = (
-            df_edw_config_load[column]
-            .apply(lambda x: x.strip() if isinstance(x, str) else x)
-        )
-
-    # Validate mandatory columns
-    required_columns = [
+    columns = [
         "EntityType",
         "ExecutionOrder",
         "SourceLakehouse",
@@ -565,31 +573,28 @@ if process_edw_config:
         "IsActive"
     ]
 
-    for column in required_columns:
-        if df_edw_config_load[column].isna().any():
-            raise ValueError(f"Missing values found in {column}")
+    schema = StructType([
+        StructField("EntityType", StringType(), True),
+        StructField("ExecutionOrder", IntegerType(), True),
+        StructField("SourceLakehouse", StringType(), True),
+        StructField("TargetWarehouse", StringType(), True),
+        StructField("TargetSchema", StringType(), True),
+        StructField("TargetEDWTableName", StringType(), True),
+        StructField("BatchGroup", StringType(), True),
+        StructField("IsActive", BooleanType(), True)
+    ])
 
-    # Validate duplicate EDW table configurations
-    duplicate_check = df_edw_config_load.duplicated(
-        subset=[
-            "TargetWarehouse",
-            "TargetSchema",
-            "TargetEDWTableName"
-        ]
+    load_staging_table(
+        df_edw_config_load,
+        columns,
+        schema,
+        "Stg_EDWConfig",
+        boolean_columns=["IsActive"],
+        integer_columns=["ExecutionOrder"]
     )
 
-    if duplicate_check.any():
-        raise ValueError("Duplicate EDW configuration records found.")
 
-    print("EDWConfig validation successful.")
-    print("Total EDW configurations:", len(df_edw_config_load))
-    display(df_edw_config_load)
-
-else:
-
-    df_edw_config_load = pd.DataFrame()
-    print("EDWConfig skipped.")
-
+print("Metadata staging load completed successfully.")
 
 # METADATA ********************
 
@@ -600,275 +605,12 @@ else:
 
 # CELL ********************
 
+# ============================================================
+# CELL 7: RETURN METADATA SELECTION
+# Purpose: Pass selected worksheet to the pipeline
+# ============================================================
 
-# ------------------------------------------------------------
-# GENERATE WAREHOUSE METADATA SYNCHRONIZATION SQL
-# Purpose:
-# Generate SQL dynamically from selected Excel metadata
-# worksheets and return it to the Fabric pipeline Script activity.
-# ------------------------------------------------------------
-
-# Convert Python values into SQL-compatible values
-def sql_value(value):
-
-    if value is None or pd.isna(value):
-        return "NULL"
-
-    if hasattr(value, "item"):
-        value = value.item()
-
-    if isinstance(value, bool):
-        return "1" if value else "0"
-
-    if isinstance(value, (int, float)):
-        return str(value)
-
-    return "'" + str(value).replace("'", "''") + "'"
-
-
-sql_statements = []
-
-
-# ------------------------------------------------------------
-# 1. SYNCHRONIZE SOURCESYSTEMCONFIG
-# ------------------------------------------------------------
-
-if process_source_system:
-
-    for _, row in df_source_system_load.iterrows():
-
-        name = sql_value(row["SourceSystemName"])
-        source_type = sql_value(row["SourceType"])
-        connection = sql_value(row["ConnectionName"])
-
-        sql_statements.append(f"""
-IF EXISTS (
-    SELECT 1
-    FROM ctl.SourceSystemConfig
-    WHERE SourceSystemName = {name}
-)
-BEGIN
-    UPDATE ctl.SourceSystemConfig
-    SET SourceType = {source_type},
-        ConnectionName = {connection},
-        UpdatedAt = SYSUTCDATETIME()
-    WHERE SourceSystemName = {name};
-END
-ELSE
-BEGIN
-    INSERT INTO ctl.SourceSystemConfig
-    (
-        SourceSystemName,
-        SourceType,
-        ConnectionName,
-        CreatedAt,
-        UpdatedAt
-    )
-    VALUES
-    (
-        {name},
-        {source_type},
-        {connection},
-        SYSUTCDATETIME(),
-        SYSUTCDATETIME()
-    );
-END;
-""")
-
-
-# ------------------------------------------------------------
-# 2. SYNCHRONIZE SOURCECONFIG
-# ------------------------------------------------------------
-
-if process_source_config:
-
-    for _, row in df_source_config_load.iterrows():
-
-        source_name = sql_value(row["SourceSystemName"])
-        schema_folder = sql_value(row["SourceSchemaOrFolder"])
-        object_name = sql_value(row["SourceObjectName"])
-
-        source_id = f"""
-        (
-            SELECT SourceSystemId
-            FROM ctl.SourceSystemConfig
-            WHERE SourceSystemName = {source_name}
-        )
-        """
-
-        match_condition = f"""
-            SourceSystemId = {source_id}
-            AND (
-                SourceSchemaOrFolder = {schema_folder}
-                OR (
-                    SourceSchemaOrFolder IS NULL
-                    AND {schema_folder} IS NULL
-                )
-            )
-            AND SourceObjectName = {object_name}
-        """
-
-        sql_statements.append(f"""
-IF EXISTS (
-    SELECT 1
-    FROM ctl.SourceConfig
-    WHERE {match_condition}
-)
-BEGIN
-    UPDATE ctl.SourceConfig
-    SET FileSheetOrDelimiter = {sql_value(row["FileSheetOrDelimiter"])},
-        LoadType = {sql_value(row["LoadType"])},
-        WatermarkColumn = {sql_value(row["WatermarkColumn"])},
-        WatermarkType = {sql_value(row["WatermarkType"])},
-        TargetLakehouse = {sql_value(row["TargetLakehouse"])},
-        TargetRawFolder = {sql_value(row["TargetRawFolder"])},
-        TargetRawTableName = {sql_value(row["TargetRawTableName"])},
-        BatchGroup = {sql_value(row["BatchGroup"])},
-        IsActive = {sql_value(row["IsActive"])},
-        UpdatedAt = SYSUTCDATETIME()
-    WHERE {match_condition};
-END
-ELSE
-BEGIN
-    INSERT INTO ctl.SourceConfig
-    (
-        SourceSystemId,
-        SourceSchemaOrFolder,
-        SourceObjectName,
-        FileSheetOrDelimiter,
-        LoadType,
-        WatermarkColumn,
-        WatermarkType,
-        LastWatermarkValue,
-        TargetLakehouse,
-        TargetRawFolder,
-        TargetRawTableName,
-        BatchGroup,
-        IsActive,
-        CreatedAt,
-        UpdatedAt
-    )
-    VALUES
-    (
-        {source_id},
-        {schema_folder},
-        {object_name},
-        {sql_value(row["FileSheetOrDelimiter"])},
-        {sql_value(row["LoadType"])},
-        {sql_value(row["WatermarkColumn"])},
-        {sql_value(row["WatermarkType"])},
-        {sql_value(row["InitialWatermarkValue"])},
-        {sql_value(row["TargetLakehouse"])},
-        {sql_value(row["TargetRawFolder"])},
-        {sql_value(row["TargetRawTableName"])},
-        {sql_value(row["BatchGroup"])},
-        {sql_value(row["IsActive"])},
-        SYSUTCDATETIME(),
-        SYSUTCDATETIME()
-    );
-END;
-""")
-
-
-# ------------------------------------------------------------
-# 3. SYNCHRONIZE EDWCONFIG
-# ------------------------------------------------------------
-
-if process_edw_config:
-
-    for _, row in df_edw_config_load.iterrows():
-
-        entity_type = sql_value(row["EntityType"])
-        execution_order = sql_value(row["ExecutionOrder"])
-        source_lakehouse = sql_value(row["SourceLakehouse"])
-        target_warehouse = sql_value(row["TargetWarehouse"])
-        target_schema = sql_value(row["TargetSchema"])
-        target_table = sql_value(row["TargetEDWTableName"])
-        batch_group = sql_value(row["BatchGroup"])
-        is_active = sql_value(row["IsActive"])
-
-        match_condition = f"""
-            TargetWarehouse = {target_warehouse}
-            AND TargetSchema = {target_schema}
-            AND TargetEDWTableName = {target_table}
-        """
-
-        sql_statements.append(f"""
-IF EXISTS (
-    SELECT 1
-    FROM ctl.EDWConfig
-    WHERE {match_condition}
-)
-BEGIN
-    UPDATE ctl.EDWConfig
-    SET EntityType = {entity_type},
-        ExecutionOrder = {execution_order},
-        SourceLakehouse = {source_lakehouse},
-        BatchGroup = {batch_group},
-        IsActive = {is_active},
-        UpdatedAt = SYSUTCDATETIME()
-    WHERE {match_condition};
-END
-ELSE
-BEGIN
-    INSERT INTO ctl.EDWConfig
-    (
-        EntityType,
-        ExecutionOrder,
-        SourceLakehouse,
-        TargetWarehouse,
-        TargetSchema,
-        TargetEDWTableName,
-        BatchGroup,
-        IsActive,
-        CreatedAt,
-        UpdatedAt
-    )
-    VALUES
-    (
-        {entity_type},
-        {execution_order},
-        {source_lakehouse},
-        {target_warehouse},
-        {target_schema},
-        {target_table},
-        {batch_group},
-        {is_active},
-        SYSUTCDATETIME(),
-        SYSUTCDATETIME()
-    );
-END;
-""")
-
-
-# ------------------------------------------------------------
-# 4. COMBINE GENERATED SQL
-# ------------------------------------------------------------
-
-sql_script = "\n".join(sql_statements)
-
-print("SQL script generated successfully.")
-print("Source systems:", len(df_source_system_load))
-print("Source configurations:", len(df_source_config_load))
-print("EDW configurations:", len(df_edw_config_load))
-print("SQL statements generated:", len(sql_statements))
-print("SQL script length:", len(sql_script))
-
-
-# METADATA ********************
-
-# META {
-# META   "language": "python",
-# META   "language_group": "synapse_pyspark"
-# META }
-
-# CELL ********************
-
-# ------------------------------------------------------------
-#  RETURN SQL SCRIPT TO PIPELINE
-# ------------------------------------------------------------
-
-notebookutils.notebook.exit(sql_script)
+notebookutils.notebook.exit(selected_sheet)
 
 # METADATA ********************
 
