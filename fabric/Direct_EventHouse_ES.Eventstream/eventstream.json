@@ -1,0 +1,26 @@
+{
+  "sources": [
+    {
+      "id": "4f7135ce-01cb-487b-b9cb-f538a6100d27",
+      "name": "CustomEndpoint-Source",
+      "type": "CustomEndpoint",
+      "properties": {}
+    }
+  ],
+  "destinations": [],
+  "streams": [
+    {
+      "id": "57680d1f-1b15-478a-9233-8eee9424d7d2",
+      "name": "Direct_EventHouse_ES-stream",
+      "type": "DefaultStream",
+      "properties": {},
+      "inputNodes": [
+        {
+          "name": "CustomEndpoint-Source"
+        }
+      ]
+    }
+  ],
+  "operators": [],
+  "compatibilityLevel": "1.1"
+}

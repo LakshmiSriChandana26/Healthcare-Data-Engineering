@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Eventstream",
+    "displayName": "Direct_EventHouse_ES"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "a8178590-d0df-8564-4107-f9146188e3e6"
+  }
+}
