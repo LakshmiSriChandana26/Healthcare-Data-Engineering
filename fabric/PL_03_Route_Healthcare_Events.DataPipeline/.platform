@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "DataPipeline",
+    "displayName": "PL_03_Route_Healthcare_Events"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "bb22b118-1f10-b3f1-4b22-6e9937ad1472"
+  }
+}
