@@ -1,0 +1,220 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "type": "Lookup",
+        "typeProperties": {
+          "source": {
+            "type": "LakehouseTableSource"
+          },
+          "datasetSettings": {
+            "type": "LakehouseTable",
+            "typeProperties": {
+              "schema": "dbo",
+              "table": "meta_sourcesystemconfig"
+            },
+            "schema": [],
+            "linkedService": {
+              "name": "LH_Healthcare_Streaming",
+              "properties": {
+                "type": "Lakehouse",
+                "typeProperties": {
+                  "artifactId": "7c772c4a-d1d3-bc60-42d7-e951bc919f91",
+                  "workspaceId": "00000000-0000-0000-0000-000000000000",
+                  "rootFolder": "Tables"
+                },
+                "annotations": []
+              }
+            },
+            "annotations": []
+          },
+          "firstRowOnly": false
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "LK_Get_Source_Systems",
+        "dependsOn": []
+      },
+      {
+        "type": "Filter",
+        "typeProperties": {
+          "items": {
+            "value": "@activity('LK_Get_Source_Systems').output.value",
+            "type": "Expression"
+          },
+          "condition": {
+            "value": "@equals(item().SourceSystemName, 'HealthcareLakehouseFiles')",
+            "type": "Expression"
+          }
+        },
+        "name": "Filter1",
+        "dependsOn": [
+          {
+            "activity": "LK_Get_Source_Systems",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Lookup",
+        "typeProperties": {
+          "source": {
+            "type": "LakehouseTableSource"
+          },
+          "datasetSettings": {
+            "type": "LakehouseTable",
+            "typeProperties": {
+              "schema": "dbo",
+              "table": "meta_sourceconfig"
+            },
+            "schema": [],
+            "linkedService": {
+              "name": "LH_Healthcare_Streaming",
+              "properties": {
+                "type": "Lakehouse",
+                "typeProperties": {
+                  "artifactId": "7c772c4a-d1d3-bc60-42d7-e951bc919f91",
+                  "workspaceId": "00000000-0000-0000-0000-000000000000",
+                  "rootFolder": "Tables"
+                },
+                "annotations": []
+              }
+            },
+            "annotations": []
+          },
+          "firstRowOnly": false
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "LK_Get_Streaming_Tables",
+        "dependsOn": [
+          {
+            "activity": "Filter1",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "Filter",
+        "typeProperties": {
+          "items": {
+            "value": "@activity('LK_Get_Streaming_Tables').output.value",
+            "type": "Expression"
+          },
+          "condition": {
+            "value": "@equals(item().SourceSystemName, activity('Filter1').output.value[0].SourceSystemName)",
+            "type": "Expression"
+          }
+        },
+        "name": "FLT_Get_Streaming_Tables",
+        "dependsOn": [
+          {
+            "activity": "LK_Get_Streaming_Tables",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "ForEach",
+        "typeProperties": {
+          "isSequential": true,
+          "items": {
+            "value": "@activity('FLT_Get_Streaming_Tables').output.value",
+            "type": "Expression"
+          },
+          "activities": [
+            {
+              "type": "TridentNotebook",
+              "typeProperties": {
+                "notebookId": "9d062c78-c190-8fb1-47be-2f220080e8e6",
+                "workspaceId": "00000000-0000-0000-0000-000000000000",
+                "parameters": {
+                  "TABLE_NAME": {
+                    "value": "",
+                    "type": "string"
+                  },
+                  "EVENT_TYPE": {
+                    "value": "",
+                    "type": "string"
+                  },
+                  "MAX_RECORDS_PER_TABLE": {
+                    "value": "1",
+                    "type": "int"
+                  },
+                  "EVENTS_PER_SECOND": {
+                    "value": "10",
+                    "type": "float"
+                  },
+                  "SOURCE_SYSTEM_NAME": {
+                    "value": "HealthcareLakehouseFiles",
+                    "type": "string"
+                  },
+                  "KAFKA_BOOTSTRAP_SERVER": {
+                    "value": "esehpno56i1ifc4xvas91k.servicebus.windows.net:9093",
+                    "type": "string"
+                  },
+                  "KAFKA_TOPIC": {
+                    "value": "esehpno56i1ifc4xvas91k_eh",
+                    "type": "string"
+                  }
+                }
+              },
+              "externalReferences": {
+                "connection": "5923139f-7d65-4efb-8918-fdf6297de444"
+              },
+              "policy": {
+                "timeout": "0.12:00:00",
+                "retry": 0,
+                "retryIntervalInSeconds": 30,
+                "secureInput": false,
+                "secureOutput": false
+              },
+              "name": "NB_Stream_One_Table",
+              "dependsOn": []
+            },
+            {
+              "type": "Wait",
+              "typeProperties": {
+                "waitTimeInSeconds": 30
+              },
+              "name": "Wait1",
+              "dependsOn": [
+                {
+                  "activity": "NB_Stream_One_Table",
+                  "dependencyConditions": [
+                    "Succeeded"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "name": "FE_Stream_Tables",
+        "dependsOn": [
+          {
+            "activity": "FLT_Get_Streaming_Tables",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
