@@ -1,0 +1,22 @@
+{
+  "queryset": {
+    "version": "1.0.0",
+    "dataSources": [
+      {
+        "id": "989923d0-e14a-43b8-9c9d-1afbfc4f7391",
+        "clusterUri": "https://trd-j65apwax38kxmqg24z.z6.kusto.fabric.microsoft.com",
+        "type": "Fabric",
+        "databaseItemId": "e27d1d9f-7fdc-4aaa-a08e-bd2376a731f4"
+      }
+    ],
+    "tabs": [
+      {
+        "id": "c1a3cde8-4859-4fe6-8f07-025f27f0b60f",
+        "content": "PatientAdmission\n| take 100",
+        "title": "Tab",
+        "dataSourceId": "989923d0-e14a-43b8-9c9d-1afbfc4f7391"
+      }
+    ],
+    "querysetType": "Embedded"
+  }
+}

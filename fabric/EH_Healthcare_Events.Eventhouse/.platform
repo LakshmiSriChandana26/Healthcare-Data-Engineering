@@ -1,0 +1,12 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Eventhouse",
+    "displayName": "EH_Healthcare_Events",
+    "description": "EH_Healthcare_Events"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "8893b77a-e458-8ce2-4d31-e57907bd2a8e"
+  }
+}

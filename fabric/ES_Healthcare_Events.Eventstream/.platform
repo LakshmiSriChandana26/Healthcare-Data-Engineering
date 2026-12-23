@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Eventstream",
+    "displayName": "ES_Healthcare_Events"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "fa6ba3a1-fe72-88ac-4d6e-504c6d9c9e93"
+  }
+}
