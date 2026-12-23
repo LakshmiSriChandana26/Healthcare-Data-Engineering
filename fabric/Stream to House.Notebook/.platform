@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Notebook",
+    "displayName": "Stream to House"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "7ca8fae4-2b0c-9d8b-4f16-8e50908ad643"
+  }
+}
