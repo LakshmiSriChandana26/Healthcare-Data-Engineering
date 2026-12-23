@@ -1,0 +1,52 @@
+{
+  "properties": {
+    "activities": [
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "8fdaf6db-b983-a73d-4504-62c96c5fbec8",
+          "workspaceId": "00000000-0000-0000-0000-000000000000"
+        },
+        "policy": {
+          "timeout": "0.12:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 30,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "ACT_PrepareHealthcareData",
+        "dependsOn": []
+      }
+    ],
+    "parameters": {
+      "StartDate": {
+        "type": "string",
+        "defaultValue": "2019-01-01"
+      },
+      "EndDate": {
+        "type": "string",
+        "defaultValue": "2020-12-31"
+      },
+      "StreamPercent": {
+        "type": "int",
+        "defaultValue": 30
+      },
+      "SelectionMode": {
+        "type": "string",
+        "defaultValue": "Percentage"
+      },
+      "SourceSystemName": {
+        "type": "string",
+        "defaultValue": "HealthcareLakehouseFiles"
+      },
+      "SelectedTables": {
+        "type": "string",
+        "defaultValue": "All"
+      },
+      "RandomSeed": {
+        "type": "int",
+        "defaultValue": 42
+      }
+    }
+  }
+}
